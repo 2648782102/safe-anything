@@ -66,6 +66,9 @@
   bun.lock.`). It used to be skipped without a word, which read like a clean result.
 - Secrets: `secret.openrouter-key` now reports a key that comes right after an escaped newline,
   tab or carriage return in a quoted string (`"line\nsk-or-v1-..."`).
+- Secrets: `secret.notion-token` now reports a token that comes right after an escaped
+  newline, tab or carriage return in a quoted string (`"line\nntn_..."`) (#255, #260 by
+  @mamoun123121314).
 - Secrets: `secret.huggingface-token` now reports a token that comes right after an escaped
   newline, tab or carriage return in a quoted string (`"line\nhf_..."`) (#251, #259 by
   @mamoun123121314).
