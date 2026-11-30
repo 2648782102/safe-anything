@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- The GitHub Action can run twice in one job, for example to scan two folders separately.
+- The GitHub Action can run twice in one job, for example to scan two folders separately
+  (#265, #266 by @jxnxts).
 - Code: `code.insecure-random` matches its keywords only at the start of a name, after an
   underscore or at a camelCase word, so `footprint` and `basalt` are no longer reported as
   secrets (#262, #263 by @mamoun123121314).
