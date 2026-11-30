@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Code: `code.xss-inner-html` now skips assignments sanitized on the same line (`purify` or
+  `sanitize`) and one-line static template literals without `${`, while `${...}` templates,
+  concatenated templates, and multi-line templates stay reported.
+
 ## 1.2.0 (2026-11-30)
 
 - The GitHub Action can run twice in one job, for example to scan two folders separately
