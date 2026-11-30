@@ -2,10 +2,16 @@
 
 ## Unreleased
 
+- Code: Rust files are now checked. `code.command-injection` reports `Command::new("sh")` (also
+  `bash` and `cmd`) with `-c` or `/C` on the line, `code.sql-injection` reports `query`,
+  `query_as`, `query_scalar`, `execute` and `prepare` called with a `format!` SQL string, and
+  `code.tls-verify-off` reports `danger_accept_invalid_certs(true)` and
+  `danger_accept_invalid_hostnames(true)`. The `sqlx::query!` macros and bound parameters stay
+  quiet (#277 by @orshih6).
 - Dependencies: `Package.resolved` is read (versions 1, 2 and 3), so the Swift packages of iOS
   and macOS apps are checked against OSV.dev (`SwiftURL` ecosystem, named like
-  `github.com/vapor/vapor`). Pins on a branch or a bare revision and local packages are skipped.
-
+  `github.com/vapor/vapor`). Pins on a branch or a bare revision and local packages are skipped
+  (#276 by @orshih6).
 - Secrets: new critical rule `secret.terraform-token` for HCP Terraform (Terraform Cloud) API
   tokens (`<14 characters>.atlasv1.<60-70 characters>`), also right after an escaped newline in a
   quoted string (#269, #274 by @qwist1233-cpu).
