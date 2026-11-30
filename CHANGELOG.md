@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dependencies: `Package.resolved` is read (versions 1, 2 and 3), so the Swift packages of iOS
+  and macOS apps are checked against OSV.dev (`SwiftURL` ecosystem, named like
+  `github.com/vapor/vapor`). Pins on a branch or a bare revision and local packages are skipped.
+
 - Secrets: new critical rule `secret.terraform-token` for HCP Terraform (Terraform Cloud) API
   tokens (`<14 characters>.atlasv1.<60-70 characters>`), also right after an escaped newline in a
   quoted string (#269, #274 by @qwist1233-cpu).
