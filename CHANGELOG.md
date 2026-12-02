@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Code: `code.insecure-cookie` now flags Django and Flask settings that turn cookie protection
+  off in Python: `SESSION_COOKIE_SECURE`, `SESSION_COOKIE_HTTPONLY` and `CSRF_COOKIE_SECURE` set
+  to `False` (module setting, `app.config[...]`, `config.update(...)` or a dict).
+  `CSRF_COOKIE_HTTPONLY = False`, Django's default, stays quiet (#297 by @badrisatyam1-ctrl).
+
 - Agent: `agent.hidden-unicode` now flags a zero-width joiner (`U+200D`) next to a digit or a
   Latin, Greek, Cyrillic, Armenian, Georgian, Hebrew, Chinese, Japanese or Korean letter, and two
   joiners in a row. Emoji sequences (families, flags, skin tones, `U+FE0F`) and the joiner in
