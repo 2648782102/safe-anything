@@ -721,8 +721,10 @@ pub static RULES: &[Rule] = &[
         "code.insecure-random",
         Medium,
         js_py,
-        r"(?:(?:\b|_)(?i:token|secret|password|nonce|salt|session|otp|api_?key)|[a-z](?:Token|Secret|Password|Nonce|Salt|Session|Otp|Key))\w*\s*[:=][^\n]*(?:Math\.random\(\)|random\.(?:random|randint|choice)\()",
-        None,
+        r"(?:(?:\b|_)(?i:token|secret|password|nonce|salt|session|otp|api_?key)|[a-z](?:Token|Secret|Password|Nonce|Salt|Session|Otp|Key))\w*\s*[:=][^\n]*(?:Math\.random\(\)|random\.(?:random|randint|choice|choices|sample|randrange|getrandbits)\s*\()",
+        Some(
+            r"^\w*?(?:_(?i:count|len|length|size|timeout|delay|ttl|interval|retries|attempts|limit|index|idx|expiry|expires|lifetime|duration|seconds|secs|minutes|hours|days)|[a-z](?:Count|Len|Length|Size|Timeout|Delay|Ttl|TTL|Interval|Retries|Attempts|Limit|Index|Idx|Expiry|Expires|Lifetime|Duration|Seconds|Secs|Minutes|Hours|Days))\s*[:=]"
+        ),
         "A secret value is made with a non-cryptographic random generator, which can be predicted.",
         "Use crypto.randomUUID() / crypto.getRandomValues() in JS, or the secrets module in Python."
     ),

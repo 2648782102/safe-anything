@@ -110,6 +110,12 @@ web/page.vue:1 code.xss-v-html
 web/app.js:37 code.open-redirect
 web/app.js:39 code.sql-injection
 web/app.js:41 code.sql-injection
+api/random_tokens.py:5 code.insecure-random
+api/random_tokens.py:6 code.insecure-random
+api/random_tokens.py:7 code.insecure-random
+api/random_tokens.py:8 code.insecure-random
+api/random_tokens.py:9 code.insecure-random
+api/random_tokens.py:14 code.insecure-random
 api/redirect_frameworks.py:2 code.open-redirect
 api/redirect_frameworks.py:5 code.open-redirect
 api/redirect_frameworks.py:8 code.open-redirect
