@@ -7,6 +7,11 @@
   to `False` (module setting, `app.config[...]`, `config.update(...)` or a dict).
   `CSRF_COOKIE_HTTPONLY = False`, Django's default, stays quiet (#297 by @badrisatyam1-ctrl).
 
+- Code: `code.open-redirect` now flags Django's `HttpResponseRedirect` and
+  `HttpResponsePermanentRedirect` and Starlette and FastAPI's `RedirectResponse` (also with
+  `url=` or `redirect_to=`) when the target comes from the request. Fixed paths stay quiet
+  (#298 by @badrisatyam1-ctrl).
+
 - Agent: `agent.hidden-unicode` now flags a zero-width joiner (`U+200D`) next to a digit or a
   Latin, Greek, Cyrillic, Armenian, Georgian, Hebrew, Chinese, Japanese or Korean letter, and two
   joiners in a row. Emoji sequences (families, flags, skin tones, `U+FE0F`) and the joiner in

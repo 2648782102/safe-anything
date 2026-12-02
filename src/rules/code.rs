@@ -640,7 +640,7 @@ pub static RULES: &[Rule] = &[
         "code.open-redirect",
         Medium,
         py,
-        r"\bredirect\s*\(\s*request\.(?:args|form|values|GET|POST|query_params)",
+        r"\b(?:redirect|HttpResponseRedirect|HttpResponsePermanentRedirect|RedirectResponse)\s*\(\s*(?:(?:[^()\n]*,\s*)?(?:url|redirect_to)\s*=\s*)?request\.(?:args|form|values|GET|POST|query_params)",
         None,
         "The redirect target is taken from the request, so a crafted link can send users to any site from your domain (open redirect).",
         "Redirect only to a fixed path or a URL on an allow list; never pass request input straight to redirect."

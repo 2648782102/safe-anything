@@ -110,6 +110,12 @@ web/page.vue:1 code.xss-v-html
 web/app.js:37 code.open-redirect
 web/app.js:39 code.sql-injection
 web/app.js:41 code.sql-injection
+api/redirect_frameworks.py:2 code.open-redirect
+api/redirect_frameworks.py:5 code.open-redirect
+api/redirect_frameworks.py:8 code.open-redirect
+api/redirect_frameworks.py:11 code.open-redirect
+api/redirect_frameworks.py:26 code.open-redirect
+api/redirect_frameworks.py:29 code.open-redirect
 api/sqli_concat.go:1 code.sql-injection
 api/sqli_concat.go:2 code.sql-injection
 api/sqli_concat.go:3 code.sql-injection
