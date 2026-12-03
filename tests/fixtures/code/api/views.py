@@ -45,3 +45,14 @@ os.system(r"C:\tools\backup.exe")
 os.system("""uptime""")
 os.system("""echo "hi" """ % user)
 subprocess.getoutput('''grep 'x' ''' + path)
+ctx = ssl._create_unverified_context()
+ctx.verify_mode = ssl.CERT_NONE
+ctx.check_hostname = False
+ctx.verify_mode = ssl.CERT_REQUIRED
+ctx.check_hostname = True
+ctx = ssl._create_unverified_context ()
+do_not_check_hostname = False
+ws.run_forever(sslopt={"cert_reqs": ssl.CERT_NONE})
+sock = ssl.wrap_socket(raw, cert_reqs=ssl.CERT_NONE)
+will_verify = context.verify_mode != ssl.CERT_NONE
+if ctx.verify_mode == ssl.CERT_NONE: raise ValueError("insecure")
