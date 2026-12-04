@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Scan: folders named `.ssh`, `.gnupg`, `.aws`, `.azure` and `.kube` are now skipped when a
+  scan walks into them, so scanning a home folder no longer opens private keys or cloud
+  credentials. A file inside one of them is still scanned when it is named as the path
+  itself. A credential file committed inside a project under one of these folders is no
+  longer reported either (#308).
+
 - Code: `code.xss-reflected` now also flags PHP's short echo tag, `<?= $_GET[...] ?>`,
   the usual way templates print a value. The bare `echo`/`print` form stays flagged too
   (#288 by @bluzername).
