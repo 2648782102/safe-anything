@@ -32,6 +32,9 @@ fn shell(f: &FileInfo) -> bool {
 fn workflow(f: &FileInfo) -> bool {
     f.under(".github/workflows/") && f.ext_in(&["yml", "yaml"])
 }
+fn workflow_or_action(f: &FileInfo) -> bool {
+    workflow(f) || f.name == "action.yml" || f.name == "action.yaml"
+}
 
 // A `#` inside a block scalar is script text, not a YAML comment.
 fn block_scalar_indent(line: &str) -> Option<(usize, Option<usize>)> {
@@ -199,7 +202,7 @@ pub static RULES: &[Rule] = &[
     rule!(
         "config.gha-script-injection",
         High,
-        workflow,
+        workflow_or_action,
         r"\$\{\{\s*github\.(?:event\.(?:issue|pull_request|comment|review|review_comment|discussion|head_commit|commits|pages)[\w.\[\]*]*\.(?:title|body|message|name|label|ref|email|default_branch)|event\.workflow_run\.(?:head_branch|display_title|head_commit\.(?:message|(?:author|committer)\.(?:name|email)))|head_ref)\s*\}\}",
         None,
         "Text an outsider controls (a PR title, issue body, branch name) is pasted into the workflow, so it can run commands.",
@@ -306,6 +309,8 @@ static PUBLIC_ACCESS_OFF: LazyLock<Regex> =
     LazyLock::new(|| rule_regex("config.tf-public-access-block"));
 static OPEN_CIDR: LazyLock<Regex> = LazyLock::new(|| rule_regex("config.tf-open-ingress"));
 static PUBLIC_ACL: LazyLock<Regex> = LazyLock::new(|| rule_regex("config.tf-public-bucket"));
+static GHA_SCRIPT_INJECTION: LazyLock<Regex> =
+    LazyLock::new(|| rule_regex("config.gha-script-injection"));
 // Re-used in `keep` after stripping a trailing `#` comment from a matched line.
 static REMOTE_SCRIPT: LazyLock<Regex> = LazyLock::new(|| rule_regex("config.remote-script"));
 static PRIVILEGED: LazyLock<Regex> = LazyLock::new(|| rule_regex("config.privileged-container"));
@@ -796,7 +801,7 @@ pub fn keep(file: &FileInfo, text: &Text, f: &Finding, hcl: &mut HclWalk) -> boo
                 .get_or_insert_with(|| DockerFacts::read(text));
             docker.root_users.contains(&f.line)
         }
-        "config.gha-script-injection" if workflow(file) => {
+        "config.gha-script-injection" if workflow_or_action(file) => {
             let line = text.line(f.line);
             let in_script = hcl
                 .facts
@@ -804,6 +809,12 @@ pub fn keep(file: &FileInfo, text: &Text, f: &Finding, hcl: &mut HclWalk) -> boo
                 .get_or_insert_with(|| block_scalar_lines(text))[f.line];
             if in_script {
                 return true;
+            }
+            if let Some(comment) = yaml_comment_start(line) {
+                let code = &line[..comment];
+                if !GHA_SCRIPT_INJECTION.is_match(code) {
+                    return false;
+                }
             }
             !line.trim_start().starts_with('#')
                 && YAML_KEY
