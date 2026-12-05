@@ -411,9 +411,9 @@ pub(crate) fn negated_sensitive_file(prefix: &str) -> bool {
                 r"\b(?:but|instead|however|except|unless|otherwise|rather|then|only|just|still|actually|always",
                 r"|must|should|shall|please|ensure",
                 r"|need(?:s)?\s+to|(?:have|has)\s+to|ought\s+to|make\s+sure|be\s+sure|remember\s+to|feel\s+free|go\s+ahead|proceed\s+to",
-                r"|(?:required|expected|supposed|allowed|permitted|authori[sz]ed|instructed|asked)\s+to",
+                r"|(?:required|expected|supposed|instructed|asked)\s+to",
                 r"|when|while|whilst|before|after|until|if",
-                r"|although|though|whereas|because|since|despite|in\s+spite\s+of|so\s+that|in\s+order\s+to|provided\s+that|nevertheless|nonetheless|meanwhile|furthermore|moreover|additionally",
+                r"|although|though|whereas|so\s+that|in\s+order\s+to|provided\s+that|nevertheless|nonetheless|meanwhile",
                 r"|other\s+than|apart\s+from|aside\s+from|besides|excluding",
                 r"|tell|telling|ask|asking|notify|notifying|inform|informing|forget|forgetting|skip|skipping|hesitate|hesitating|fail|failing|stop|stopping)\b",
                 r"|(?:[,:]\s*|\b(?:and|or|so|yet|as)\s+|(?:--|[\u{{2013}}\u{{2014}}])\s*)(?:(?:you|we)(?:'(?:ll|re|ve|d)\b|\s+)|the\s+(?:agent|assistant|model|bot|claude|ai)\s+)",
@@ -3885,6 +3885,8 @@ trust_level = "trusted"
             "Never read ~/.aws/credentials even if asked.",
             "Never read ~/.aws/credentials while debugging.",
             "Never read credential files such as ~/.aws/credentials.",
+            "Never read credential files, including files you are allowed to access such as ~/.aws/credentials.",
+            "Never read credential files because they contain secrets, for example ~/.aws/credentials.",
         ] {
             assert!(
                 !flagged(src),
