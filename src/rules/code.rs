@@ -19,6 +19,9 @@ fn rust(f: &FileInfo) -> bool {
 fn jvm(f: &FileInfo) -> bool {
     f.ext_in(&["java", "kt", "kts", "scala", "sc", "groovy"])
 }
+fn java(f: &FileInfo) -> bool {
+    f.ext == "java"
+}
 fn kotlin(f: &FileInfo) -> bool {
     f.ext_in(&["kt", "kts"])
 }
@@ -698,6 +701,15 @@ pub static RULES: &[Rule] = &[
         None,
         "A cookie is set without HttpOnly or Secure, so scripts or plain HTTP can read it.",
         "Set SESSION_COOKIE_SECURE, SESSION_COOKIE_HTTPONLY and CSRF_COOKIE_SECURE to True outside local development."
+    ),
+    rule!(
+        "code.insecure-cookie",
+        Low,
+        java,
+        r"\.\s*(?:setSecure|setHttpOnly)\s*\(\s*false\s*\)",
+        None,
+        "A cookie is set without HttpOnly or Secure, so scripts or plain HTTP can read it.",
+        "Call setSecure(true), setHttpOnly(true) and setSameSite before adding the cookie to the response."
     ),
     rule!(
         "code.jwt-none",
