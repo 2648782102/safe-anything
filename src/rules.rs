@@ -914,12 +914,178 @@ const UNLESS_TAIL: usize = 2048;
 /// Rules whose `unless` is anchored at the match and reads the rest of the line.
 const LINE_TAIL: &[&str] = &["code.xss-inner-html", "code.eval"];
 
+/// End offset just past the `}` closing the interpolation that starts at
+/// `from` (right after its `${` / `#{` opener), tracking nested braces.
+/// Braces inside quoted strings and comments are literal text, not
+/// nesting: a quoted `{` must not extend the scan past the real close, or a
+/// sanitizer in a later interpolation hides a raw value in this one.
+/// `None` when no closing brace turns up within `UNLESS_TAIL`, or when the
+/// boundary is uncertain (an unclosed string, comment or nested template at
+/// the window end, or a bare `/`: a regex literal or division, whose quotes
+/// or backticks the scanner would misread as string or template
+/// delimiters): the caller then fails closed with an empty scope.
+fn interp_close(src: &str, from: usize) -> Option<usize> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Ctx {
+        Code,
+        Sq,
+        Dq,
+        Tpl,
+        Line,
+        Block,
+    }
+    let win = ceil_char_boundary(src, (from + UNLESS_TAIL).min(src.len()));
+    // Contexts entered from code; a `}` returns to the context below it.
+    let mut stack: Vec<Ctx> = vec![Ctx::Code];
+    // Whether each open `{` past the outermost one opened an interpolation
+    // (its `}` returns to a string context) or a plain block.
+    let mut brace: Vec<bool> = Vec::new();
+    let mut depth = 1usize;
+    let mut it = src[from..win].char_indices().peekable();
+    while let Some((i, ch)) = it.next() {
+        let at = from + i;
+        match *stack.last().unwrap() {
+            Ctx::Code => match ch {
+                '{' => {
+                    depth += 1;
+                    brace.push(false);
+                }
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(at + 1);
+                    }
+                    if brace.pop().unwrap_or(false) {
+                        stack.pop();
+                    }
+                }
+                '\'' => stack.push(Ctx::Sq),
+                '"' => stack.push(Ctx::Dq),
+                '`' => stack.push(Ctx::Tpl),
+                '/' if it.peek().is_some_and(|&(_, c)| c == '/') => {
+                    it.next();
+                    stack.push(Ctx::Line);
+                }
+                '/' if it.peek().is_some_and(|&(_, c)| c == '*') => {
+                    it.next();
+                    stack.push(Ctx::Block);
+                }
+                // A bare `/` is a regex literal or division, and the
+                // scanner cannot tell which: a regex's quotes or
+                // backticks would be misread as string or template
+                // delimiters and swallow the real closing brace, so the
+                // boundary is uncertain and there is no close.
+                '/' => return None,
+                // An opener inside code (a nested template's `${` written
+                // without its backticks around, or a Ruby `#{`): it opens
+                // an interpolation like the string cases below.
+                '$' | '#' if it.peek().is_some_and(|&(_, c)| c == '{') => {
+                    it.next();
+                    depth += 1;
+                    brace.push(true);
+                    stack.push(Ctx::Code);
+                }
+                _ => {}
+            },
+            // Inside a string a backslash escapes the next character, and
+            // only the string's own delimiter ends the context. A `#{`
+            // inside a double-quoted string (Ruby) or a `${` / `#{` inside
+            // a template literal opens a nested interpolation.
+            Ctx::Sq => match ch {
+                '\\' => {
+                    it.next();
+                }
+                '\'' => {
+                    stack.pop();
+                }
+                _ => {}
+            },
+            Ctx::Dq => match ch {
+                '\\' => {
+                    it.next();
+                }
+                '"' => {
+                    stack.pop();
+                }
+                '#' if it.peek().is_some_and(|&(_, c)| c == '{') => {
+                    it.next();
+                    depth += 1;
+                    brace.push(true);
+                    stack.push(Ctx::Code);
+                }
+                _ => {}
+            },
+            Ctx::Tpl => match ch {
+                '\\' => {
+                    it.next();
+                }
+                '`' => {
+                    stack.pop();
+                }
+                '$' | '#' if it.peek().is_some_and(|&(_, c)| c == '{') => {
+                    it.next();
+                    depth += 1;
+                    brace.push(true);
+                    stack.push(Ctx::Code);
+                }
+                _ => {}
+            },
+            Ctx::Line => {
+                if ch == '\n' {
+                    stack.pop();
+                }
+            }
+            Ctx::Block => {
+                if ch == '*' && it.peek().is_some_and(|&(_, c)| c == '/') {
+                    it.next();
+                    stack.pop();
+                }
+            }
+        }
+    }
+    // No close in range, or the scan ended inside a string, comment or
+    // nested template: the boundary is uncertain, so report no close.
+    None
+}
+
+/// Top-level `${` / `#{` openers in `src[at..m_end]`, each with the span of
+/// the text inside it (via `interp_close`). An opener nested inside an
+/// earlier interpolation is skipped with it; an escaped opener (`\${`,
+/// `\#{`) is literal text, not an interpolation. `None` when a close is
+/// missing: the boundary is uncertain, so the caller fails closed with an
+/// empty scope rather than guessing. Ruby interpolates `#{...}`; every other
+/// language here uses `${...}`.
+fn interps_in(src: &str, at: usize, m_end: usize, hash: bool) -> Option<Vec<(usize, usize)>> {
+    let open = if hash { "#{" } else { "${" };
+    let mut out = Vec::new();
+    let mut i = at;
+    while i < m_end {
+        let rest = &src[i..m_end];
+        let Some(c) = rest.chars().next() else {
+            break;
+        };
+        if c == '\\' {
+            i += 1 + rest[1..].chars().next().map_or(0, |n| n.len_utf8());
+            continue;
+        }
+        if rest.starts_with(open) {
+            let close = interp_close(src, i + 2)?;
+            out.push((i + 2, close - 1));
+            i = close;
+            continue;
+        }
+        i += c.len_utf8();
+    }
+    Some(out)
+}
+
 /// What a rule's `unless` is matched against: the matched text, so a safe value elsewhere on the
 /// line cannot hide it. A Code rule's pattern stops before its safe form (`sanitize(...)` after
 /// `dangerouslySetInnerHTML=`), so those read on to the end of the statement. An Agent rule's
 /// `unless` recognises a guard sentence, so it reads the line around the match.
 fn unless_scope<'a>(
     c: &Compiled,
+    file: &FileInfo,
     text: &Text<'a>,
     line: usize,
     at: usize,
@@ -931,6 +1097,72 @@ fn unless_scope<'a>(
     let (from, to) = match c.rule.family {
         Family::Code if LINE_TAIL.contains(&c.rule.id) => (at, end),
         Family::Code => {
+            // A match holding interpolations (`${...}` in JS, `#{...}` in
+            // Ruby) is only safe when EVERY one of them is sanitized: a
+            // sanitizer in a later interpolation must not hide an earlier
+            // raw one, and a sanitizer in an earlier one must not hide a
+            // later raw one. When any is raw the scope is empty, so
+            // `unless` cannot match and the finding is reported; when all
+            // are safe the scope is the last interpolation's text, which
+            // the safe pattern matches. Matches without interpolations
+            // keep the old tail below.
+            // Only for SQL injection: other rules' `unless` patterns are
+            // anchored at the match start (e.g. insecure-random's name
+            // check), and this branch would move the scope off it.
+            if c.rule.id == "code.sql-injection"
+                && let Some(unless) = &c.unless
+            {
+                let hash = file.ext_in(&["rb", "erb", "haml"]);
+                match interps_in(text.src, at, m_end, hash) {
+                    // No close in range: the boundary is uncertain, so fail
+                    // closed with an empty scope. Falling through to the
+                    // generic tail would let a sanitizer in a later hole
+                    // hide a raw earlier one (or vice versa).
+                    None => return &text.src[m_end..m_end],
+                    Some(interps) if !interps.is_empty() => {
+                        let all_safe = interps
+                            .iter()
+                            .all(|&(s, e)| unless.is_match(&text.src[s..e]));
+                        if all_safe {
+                            let &(s, e) = interps.last().unwrap();
+                            return &text.src[s..e];
+                        }
+                        return &text.src[m_end..m_end];
+                    }
+                    Some(_) => {}
+                }
+            }
+            // A match may span lines (a multi-line string); the tail to inspect
+            // runs to the end of the line the match ENDS on, not the line it
+            // starts on — with the old line the limit collapses to the match
+            // end and a sanitizer just past the match is never seen.
+            //
+            // But only for a match that ends on its (single) interpolation
+            // opener: the tail's sanitizer belongs to that interpolation. Any
+            // other shape — a raw value earlier in the match, or a match that
+            // ends on a joined value (`+ quote(id)`) or a format verb (`%s`)
+            // — keeps the old empty tail, so a sanitizer after the match
+            // cannot hide a raw value the match already holds. Single-line
+            // matches are untouched.
+            //
+            // And only up to that interpolation's closing `}`: a sanitizer
+            // in a LATER interpolation on the same line belongs to that one,
+            // not this one. No closing brace in range means no tail at all.
+            let end = {
+                let end_line = text.line_of(m_end);
+                let m = &text.src[at..m_end];
+                let single = m
+                    .strip_suffix("${")
+                    .or_else(|| m.strip_suffix("#{"))
+                    .is_some_and(|b| !b.contains("${") && !b.contains("#{"));
+                if end_line != line && single {
+                    interp_close(text.src, m_end).unwrap_or(m_end)
+                } else if end_line != line {
+                    m_end
+                } else {
+                    end
+                }
+            };
             let limit = ceil_char_boundary(text.src, end.min(m_end + UNLESS_TAIL));
             let from = m_end.min(limit);
             let to = text.src[from..limit]
@@ -1066,7 +1298,7 @@ pub fn check(file: &FileInfo, src: &str, include_tests: bool) -> Vec<Finding> {
                 }
             }
             if let Some(unless) = &c.unless
-                && unless.is_match(unless_scope(c, &text, line, at, m.end()))
+                && unless.is_match(unless_scope(c, file, &text, line, at, m.end()))
             {
                 continue;
             }
@@ -2100,5 +2332,106 @@ mod tests {
             found[0].fingerprint.clone()
         };
         assert_eq!(mcp("enSecret99"), mcp("otherVal77"));
+    }
+
+    #[test]
+    fn interp_close_ignores_braces_in_strings_and_comments() {
+        // A quoted `{` inside the interpolation must not extend the scan:
+        // the close is the `}` right after `name + "{"`, not the
+        // function's closing brace further down.
+        let src = "name + \"{\"}' AND id = ${escapeLiteral(id)}`;\n  return db.query(q);\n}";
+        assert_eq!(interp_close(src, 0), Some(11));
+        // A `}` inside a string or a comment is literal text; the close
+        // is the brace after it.
+        assert_eq!(interp_close("foo(\"}\") }", 0), Some(10));
+        assert_eq!(interp_close("foo(/* } */) }", 0), Some(14));
+        assert_eq!(interp_close("foo() // }\n}", 0), Some(12));
+        // Nested braces and nested templates still nest.
+        assert_eq!(interp_close("x({a: 1})}", 0), Some(10));
+        assert_eq!(interp_close("foo(`x ${bar}`)}", 0), Some(16));
+        // No close in range, or an unclosed string at the window end:
+        // uncertain, so no close rather than a wrong one.
+        assert_eq!(interp_close("foo(\"bar", 0), None);
+        assert_eq!(interp_close("foo(", 0), None);
+        // A bare `/` is a regex literal or division, which the scanner
+        // cannot tell apart: a regex's quote or backtick would be misread
+        // as a string or template delimiter and swallow the real close,
+        // so there is no close rather than a wrong one. A `/` inside a
+        // string is literal text and still scans fine; division pays the
+        // same fail-closed cost as a regex.
+        assert_eq!(interp_close("/'/.test(user) ? user : user}", 0), None);
+        assert_eq!(interp_close("name.replace(/`/g, \"\")}", 0), None);
+        assert_eq!(interp_close("a / b }", 0), None);
+        assert_eq!(interp_close("foo('a/b') }", 0), Some(12));
+    }
+
+    #[test]
+    fn sql_injection_unclosed_interpolation_fails_closed() {
+        // A raw hole whose closing brace sits past UNLESS_TAIL, next to a
+        // sanitized hole: the boundary is uncertain, so the finding must
+        // still be reported instead of letting the sanitizer hide the raw
+        // hole. Both orders: the raw hole first, and the raw hole last
+        // (its content runs past the match end).
+        let long = "a".repeat(UNLESS_TAIL + 52);
+        let raw_first = format!(
+            "const q = `SELECT id FROM users WHERE id = ${{'{long}'}} AND name = ${{escapeLiteral(name)}}`;\n"
+        );
+        let found = check(&FileInfo::new("app.ts"), &raw_first, false);
+        assert!(
+            found.iter().any(|f| f.rule == "code.sql-injection"),
+            "raw first hole hidden by a sanitized later hole: {found:?}"
+        );
+        let raw_last = format!(
+            "const q = `SELECT id FROM users WHERE id = ${{escapeLiteral(id)}} AND bio = ${{'{long}'}}`;\n"
+        );
+        let found = check(&FileInfo::new("app.ts"), &raw_last, false);
+        assert!(
+            found.iter().any(|f| f.rule == "code.sql-injection"),
+            "raw last hole hidden by a sanitized earlier hole: {found:?}"
+        );
+        // The all-sanitized twin is the known cost of failing closed: a
+        // hole past the window cannot be proven safe, so it is reported.
+        // The same applies when the scanner misreads the hole (a regex
+        // literal can look like an unclosed string): uncertain means reported.
+        let all_safe = format!(
+            "const q = `SELECT id FROM users WHERE id = ${{escapeLiteral('{long}')}} AND name = ${{escapeLiteral(name)}}`;\n"
+        );
+        let found = check(&FileInfo::new("app.ts"), &all_safe, false);
+        assert!(
+            found.iter().any(|f| f.rule == "code.sql-injection"),
+            "over-long sanitized hole was expected to fail closed: {found:?}"
+        );
+    }
+
+    #[test]
+    fn sql_injection_regex_in_interpolation_fails_closed() {
+        // CodeRabbit round 6 (Major): a regex literal `/'/` inside
+        // `${...}` must not let the scanner misread the interpolation
+        // boundary and let a later sanitizer hide the raw hole.
+        let src = "function lookup(user) {\n  const sql = `SELECT *\nFROM users WHERE name = ${/'/.test(user) ? user : user}`;\n  const safe = Number(1); // '\n  return sql;\n}\n";
+        let found = check(&FileInfo::new("app.ts"), src, false);
+        assert!(
+            found.iter().any(|f| f.rule == "code.sql-injection"),
+            "regex-literal hole suppressed: {found:?}"
+        );
+        // CodeRabbit round 6 (Minor): a backtick inside a regex (`/`/g`)
+        // inside `${...}` must not open a nested template that swallows
+        // the real closing brace, letting a later sanitizer hide the raw
+        // hole.
+        let src = "function f(name, id) {\n  const q = `SELECT id FROM users WHERE name = '${name.replace(/`/g, \"\")}'`;\n  const x = escapeLiteral(id);\n  return db.query(q);\n}\n";
+        let found = check(&FileInfo::new("app.ts"), src, false);
+        assert!(
+            found.iter().any(|f| f.rule == "code.sql-injection"),
+            "backtick-regex hole suppressed: {found:?}"
+        );
+        // Division inside a sanitized hole pays the same fail-closed cost
+        // as a regex: the `/` makes the boundary uncertain, so the finding
+        // is reported. That is the documented trade-off, not a regression.
+        let src = "const q = `SELECT id FROM users LIMIT ${Number(n) / 2}`;\n";
+        let found = check(&FileInfo::new("app.ts"), src, false);
+        assert!(
+            found.iter().any(|f| f.rule == "code.sql-injection"),
+            "division hole should fail closed: {found:?}"
+        );
     }
 }

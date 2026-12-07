@@ -135,6 +135,52 @@ macro_rules! sq {
     };
 }
 
+// Body of a triple-quoted string (`"""..."""`): a `"` is fine inside as long as
+// it is not the start of the closing `"""` — one `"` or `""` followed by any
+// other character. The closing quotes stop the body because the next character
+// is itself a quote. No look-around: the `regex` crate does not support it.
+macro_rules! tq {
+    () => {
+        r#"(?:[^"]|"{1,2}(?:[^"]|$))"#
+    };
+}
+
+// Like `kw!`, but for a triple-quoted body. Two slots differ:
+// - Right after `select`, a real space is required (`$ws`), so a word that
+//   merely starts with a keyword ("Selected ...") does not match.
+// - Between the body and `from`, an optional closing quote plus a space is
+//   required: `tq!` eats the character after an interior closing quote
+//   (the space after `"id"`), so the body can end at the quote and this
+//   slot supplies the space. A bare space is not enough on its own: with
+//   the body allowed to end anywhere, `$from` or `$dateFrom` would match
+//   (`from` preceded by `$` or a letter). The `*?` body also covers
+//   `SELECT "" FROM`. Every other slot takes `\s`.
+macro_rules! kw_tq {
+    ($ch:expr, $ws:expr) => {
+        concat!(
+            r"(?i:select",
+            $ws,
+            $ch,
+            "*?",
+            r#""{0,2}"#,
+            $ws,
+            r"from\b|insert",
+            r"\s",
+            r"+into\b|update",
+            r"\s",
+            r"+\w+(?:\.\w+)*(?:(?:",
+            r"\s",
+            r"+as)?",
+            r"\s",
+            r"+\w+)?",
+            r"\s",
+            r"+set\b|delete",
+            r"\s",
+            r"+from\b)"
+        )
+    };
+}
+
 macro_rules! esc_ws {
     () => {
         r"(?:\s|\\[nrt])"
@@ -157,14 +203,14 @@ macro_rules! sql_concat {
     ($dq:expr, $sq:expr, $join:expr, $value:expr) => {
         concat!(
             r#""\s*"#,
-            kw!(dq!(), esc_ws!()),
+            kw!($dq, esc_ws!()),
             $dq,
             r#"*"\s*"#,
             $join,
             r"\s*",
             $value,
             r#"|'\s*"#,
-            kw!(sq!(), esc_ws!()),
+            kw!($sq, esc_ws!()),
             $sq,
             r#"*'\s*"#,
             $join,
@@ -191,6 +237,41 @@ macro_rules! sql_clause_concat {
             r#"*')\s*"#,
             $join,
             r"\s*",
+            $value
+        )
+    };
+}
+
+// A query split across two one-line literals joined by `+ ident +`:
+// `"SELECT " + cols + " FROM users WHERE id = " + uid`. Each keyword stays
+// inside one literal, so the match cannot wander across lines the way `(?s)`
+// would let it. The joins use horizontal whitespace only: a `+` wrapped over
+// a line break is a different shape, deliberately NOT matched here.
+macro_rules! sql_join {
+    ($q:expr, $body:expr, $join:expr, $value:expr) => {
+        concat!(
+            $q,
+            r"\s*(?i:select)",
+            esc_ws!(),
+            $body,
+            r"*",
+            $q,
+            r"[ \t]*",
+            $join,
+            r"[ \t]*",
+            $value,
+            r"\w*[ \t]*",
+            $join,
+            r"[ \t]*",
+            $q,
+            $body,
+            r"*?(?i:from)\b",
+            $body,
+            r"*",
+            $q,
+            r"[ \t]*",
+            $join,
+            r"[ \t]*",
             $value
         )
     };
@@ -374,8 +455,16 @@ pub static RULES: &[Rule] = &[
         // binds them, so only an untagged literal or a raw tag (String.raw, sql.raw) counts.
         concat!(
             r#"(?:(?m:^)|[^\w$>\n]|=>|\.(?:raw|unsafe))`\s*"#,
-            kw!(),
-            r#"[^`]*\$\{|"#,
+            // A backslash-newline is a line continuation (deleted), so it only
+            // separates keywords when real whitespace sits next to it: `id \`
+            // + newline + `FROM` is `id FROM`, but `id\` + newline + `FROM`
+            // is `idFROM` and must stay quiet.
+            kw!(r#"(?:[^`\\]|\\[\s\S])"#, r"(?:\s(?:\\\r?\n)?|\\\r?\n\s)"),
+            // Greedy: the match must end at the LAST interpolation, so a
+            // sanitizer in an earlier one cannot hide a later raw one (and
+            // vice versa); `unless_scope` checks every interpolation in
+            // the match and only suppresses when all are sanitized.
+            r#"(?:[^`\\]|\\[\s\S])*\$\{|"#,
             sql_concat!(dq!(), sq!(), r"\+", r"[A-Za-z_$]"),
             "|",
             sql_clause_concat!(js_sql_clause!(), dq!(), sq!(), r"\+", r"[A-Za-z_$]"),
@@ -383,7 +472,7 @@ pub static RULES: &[Rule] = &[
             js_sql_clause!(),
             r"\(\s*`[^`]*?(?:",
             sql_op!(),
-            r"[^`]*?\$\{|\$\{[^`]*?",
+            r"[^`]*\$\{|\$\{[^`]*?",
             sql_op!(),
             ")"
         ),
@@ -397,14 +486,17 @@ pub static RULES: &[Rule] = &[
         py,
         concat!(
             r#"\bf"\s*"#,
-            kw!(".", r"(?:\s|\\[nrt])"),
+            kw!(r#"(?:[^"\\]|\\.)"#, r"(?:\s|\\[nrt])"),
             r#"[^"]*\{|\bf'\s*"#,
-            kw!(".", r"(?:\s|\\[nrt])"),
+            kw!(r#"(?:[^'\\]|\\.)"#, r"(?:\s|\\[nrt])"),
             r#"[^']*\{|"\s*"#,
-            kw!(".", r"(?:\s|\\[nrt])"),
+            kw!(r#"(?:[^"\\]|\\.)"#, r"(?:\s|\\[nrt])"),
             r#"[^"]*"\s*(?:%\s*[\w(]|\+\s*[A-Za-z_]|\.format\()|'\s*"#,
-            kw!(".", r"(?:\s|\\[nrt])"),
-            r#"[^']*'\s*(?:%\s*[\w(]|\+\s*[A-Za-z_]|\.format\()"#
+            kw!(r#"(?:[^'\\]|\\.)"#, r"(?:\s|\\[nrt])"),
+            r#"[^']*'\s*(?:%\s*[\w(]|\+\s*[A-Za-z_]|\.format\()|"#,
+            sql_join!(r#"""#, dq!(), r"\+", r"[A-Za-z_]"),
+            r#"|"#,
+            sql_join!(r"'", sq!(), r"\+", r"[A-Za-z_]")
         ),
         None,
         SQLI_MSG,
@@ -476,14 +568,19 @@ pub static RULES: &[Rule] = &[
     ),
     // Kotlin string templates (`$id`, `${id}`). Kotlin files only: in Java a
     // `$` inside a string is just a character. An escaped `\$` is skipped.
+    // Triple-quoted strings (`"""..."""`) allow interior `"` characters, so
+    // they get their own body: `tq!` stops at the closing `"""`.
     rule!(
         "code.sql-injection",
         High,
         kotlin,
         concat!(
             r#""\s*"#,
-            kw!(".", r"(?:\s|\\[nrt])"),
-            r#"(?:[^"\\]|\\.)*?\$\{?[A-Za-z_]"#
+            kw!(r#"(?:[^"\\]|\\.)"#, r"(?:\s|\\[nrt])"),
+            r#"(?:[^"\\]|\\.)*?\$\{?[A-Za-z_]|"""\s*"#,
+            kw_tq!(tq!(), r"\s"),
+            tq!(),
+            r#"*?"{0,2}\$\{?[A-Za-z_]"#
         ),
         None,
         SQLI_MSG,
@@ -493,15 +590,19 @@ pub static RULES: &[Rule] = &[
     // triple-quoted (`s"""..."""`). Scala files only: in Java and Groovy a `$`
     // inside a string is just a character. The word boundary keeps the
     // `sql"..."` interpolator (Slick, doobie), which binds its holes as
-    // parameters, quiet, and an escaped `\$` is skipped.
+    // parameters, quiet, and an escaped `\$` is skipped. Triple-quoted strings
+    // allow interior `"` characters, so they get their own body (`tq!`).
     rule!(
         "code.sql-injection",
         High,
         scala,
         concat!(
             r#"\b[sf]"(?:"")?\s*"#,
-            kw!(".", r"(?:\s|\\[nrt])"),
-            r#"(?:[^"\\]|\\.)*?\$\{?[A-Za-z_]"#
+            kw!(r#"(?:[^"\\]|\\.)"#, r"(?:\s|\\[nrt])"),
+            r#"(?:[^"\\]|\\.)*?\$\{?[A-Za-z_]|\b[sf]"""\s*"#,
+            kw_tq!(tq!(), esc_ws!()),
+            tq!(),
+            r#"*?"{0,2}\$\{?[A-Za-z_]"#
         ),
         None,
         SQLI_MSG,
@@ -527,7 +628,7 @@ pub static RULES: &[Rule] = &[
                 r"(?:\(\s*string\s*\)\s*)?\$"
             ),
             r#"|"\s*"#,
-            kw!(dq!(), esc_ws!()),
+            kw!(dq!(multiline), esc_ws!()),
             dq!(multiline),
             r"*?\$[A-Za-z_{]"
         ),
@@ -540,10 +641,14 @@ pub static RULES: &[Rule] = &[
         High,
         rb,
         concat!(
+            // Greedy `[^"]*`: the match must end at the LAST interpolation,
+            // so a sanitizer in an earlier one cannot hide a later raw one
+            // (and vice versa); `unless_scope` checks every interpolation
+            // in the match and only suppresses when all are sanitized.
             r#"\.(?:where|find_by_sql|order|group|having|joins|select|pluck|exists\?)\(\s*"[^"]*#\{|"\s*"#,
-            kw!(dq!(), esc_ws!()),
+            kw!(dq!(multiline), esc_ws!()),
             dq!(multiline),
-            r"*?#\{|",
+            r"*#\{|",
             sql_concat!(dq!(multiline), sq!(multiline), r"\+", r"[A-Za-z_@]"),
             "|",
             sql_clause_concat!(
@@ -558,16 +663,35 @@ pub static RULES: &[Rule] = &[
         SQLI_MSG,
         SQLI_FIX
     ),
+    // Verbatim strings (`$@"..."`, also `@$"...") escape a quote by doubling
+    // it (`""`), so they get their own body: `(?:[^"]|"")` stops at the lone
+    // closing `"`.
     rule!(
         "code.sql-injection",
         High,
         cs,
         concat!(
             r#""\s*"#,
-            kw!(".", r"(?:\s|\\[nrt])"),
-            r#"[^"]*"\s*\+\s*[A-Za-z_]|\$@?"\s*"#,
-            kw!(".", r"(?:\s|\\[nrt])"),
-            r#"[^"]*\{"#
+            kw!(r#"(?:[^"\\]|\\.)"#, r"(?:\s|\\[nrt])"),
+            r#"[^"]*"\s*\+\s*[A-Za-z_]|"#,
+            sql_join!(r#"""#, dq!(), r"\+", r"[A-Za-z_]"),
+            r#"|\$"\s*"#,
+            // Single-line body. There is no `[^@]` guard before the `$"`:
+            // the character it consumed could be the final `/` of a
+            // `/* ... */` comment, which made `check` place the match
+            // inside the comment and skip a real finding. `$@"..."` still
+            // cannot match here (the keyword body needs a SQL keyword right
+            // after `$"`, and the `@` blocks it), but `@$"..."` can, so
+            // the trailing pattern consumes literal `{{` pairs like the
+            // verbatim alternative does: a doubled brace is not an
+            // interpolation opener.
+            kw!(dq!(), esc_ws!()),
+            r#"(?:[^"\n{]|\{\{)*\{[^{]|(?:\$@|@\$)"\s*"#,
+            kw!(r#"(?:[^"]|"")"#, r"\s"),
+            // Doubled braces are literal text in an interpolated string, not an
+            // interpolation opener: `{{` is consumed as a unit and the opener
+            // must not be followed by `{` (the `regex` crate has no look-around).
+            r#"(?:[^"{]|""|\{\{)*\{[^{]"#
         ),
         None,
         SQLI_MSG,
@@ -1119,6 +1243,8 @@ mod tests {
             r#"val q = "SELECT id FROM users WHERE a = $1 AND b = $name""#,
             // A raw string.
             r#"val q = """SELECT id FROM users WHERE id = $id""""#,
+            // A quoted identifier right before the interpolation.
+            r#"val u = """SELECT id FROM "$table" WHERE id = 1""""#,
         ];
         for name in ["Repo.kt", "build.gradle.kts"] {
             for s in templates {
@@ -1126,6 +1252,12 @@ mod tests {
             }
             for s in [
                 r#"val msg = "Selected $n users from the list""#,
+                // A raw string starting with a word that begins with a keyword.
+                r#"val msg = """Selected $n rows from $table""""#,
+                // "from" inside an interpolated name is not the SQL keyword.
+                r#"val m = """Select a date range: $from - $to""""#,
+                r#"val n = """Select between ${from} and ${to}""""#,
+                r#"val o = """Select rows between $dateFrom and $dateTo""""#,
                 r#"val msg = "updated $n rows""#,
                 r#"val q = "SELECT id FROM users WHERE id = ?""#,
                 r#"val q = "SELECT id FROM users WHERE id = $1""#,
@@ -1172,6 +1304,8 @@ mod tests {
                 r#"val q = s"SELECT id FROM users WHERE a = $1 AND b = $name""#,
                 // Triple-quoted strings, so quotes inside need no escaping.
                 r#"val q = s"""SELECT id FROM users WHERE id = $id""""#,
+                // A quoted identifier right before the interpolation.
+                r#"val u = s"""SELECT id FROM "$table" WHERE id = 1""""#,
                 r#"val q = s"""SELECT id FROM users WHERE name = '${user.name}'""""#,
                 r#"val q = f"""SELECT id FROM users WHERE id = $id%d""""#,
             ] {
@@ -1189,6 +1323,12 @@ mod tests {
                 // Without an interpolator a $ is just text in Scala.
                 r#"val q = "SELECT id FROM users WHERE id = $id""#,
                 r#"val msg = s"""Selected $n users from the list""""#,
+                // A triple-quoted string starting with a word that begins with a keyword.
+                r#"val msg = s"""Selected $n rows from $table""""#,
+                // "from" inside an interpolated name is not the SQL keyword.
+                r#"val m = s"""Select a date range: $from - $to""""#,
+                r#"val n = s"""Select between ${from} and ${to}""""#,
+                r#"val o = s"""Select rows between $dateFrom and $dateTo""""#,
                 r#"val q = s"""SELECT id FROM users WHERE id = ?""""#,
                 r#"val q = sql"""SELECT id FROM users WHERE id = $id""""#,
                 r#"val q = """SELECT id FROM users WHERE id = $id""""#,
@@ -1249,6 +1389,8 @@ mod tests {
             r#"q = $"UPDATE Users\nSET Role = {role}";"#,
             r#"q = $"DELETE\nFROM Sessions WHERE Id = {id}";"#,
             r#"q = $@"SELECT Id FROM Users WHERE Id = {id}";"#,
+            // `@$"` is the same verbatim interpolation, `$` and `@` swapped.
+            r#"q = @$"SELECT ""Id"" FROM Users WHERE Id = {id}";"#,
             "q = $@\"SELECT Id\nFROM Users WHERE Id = {id}\";",
         ] {
             assert!(sqli("Users.cs", s), "expected code.sql-injection: {s}");
