@@ -1307,6 +1307,11 @@ pub fn check(file: &FileInfo, src: &str, include_tests: bool) -> Vec<Finding> {
             {
                 continue;
             }
+            if c.rule.id == "agent.sensitive-file-access"
+                && agent::negated_sensitive_file(line_prefix(&text, line, at))
+            {
+                continue;
+            }
             if text.suppressed(line, c.rule.id) {
                 continue;
             }
