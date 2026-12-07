@@ -269,9 +269,18 @@ pub fn plausible(id: &str, value: Option<&str>, after: &str) -> bool {
         "secret.terraform-token" => {
             !after.starts_with(|c: char| c.is_ascii_alphanumeric() || "_-=".contains(c))
         }
+        // The Java pattern ends on the secret-like part of a name; the rest of the name follows.
+        // `sessionTimeout` or `tokenCount` holds a number, not a secret.
+        "code.insecure-random" => !NOT_A_SECRET_TAIL.is_match(after),
         _ => true,
     }
 }
+
+/// The rest of a name whose secret-like part was matched, when the name ends in a word that
+/// makes it a count, size or duration. The same words as the JS/Python rule's `unless`.
+static NOT_A_SECRET_TAIL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\w*?(?:_(?i:count|len|length|size|timeout|delay|ttl|interval|retries|attempts|limit|index|idx|expiry|expires|lifetime|duration|seconds|secs|minutes|hours|days)|Count|Len|Length|Size|Timeout|Delay|Ttl|TTL|Interval|Retries|Attempts|Limit|Index|Idx|Expiry|Expires|Lifetime|Duration|Seconds|Secs|Minutes|Hours|Days)\b").unwrap()
+});
 
 /// Words that read as a name or a path: a first word in small letters, then words that start
 /// with a capital or after `/` or `+`, each with digits only at its end
