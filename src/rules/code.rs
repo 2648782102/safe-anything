@@ -864,6 +864,18 @@ pub static RULES: &[Rule] = &[
         "A secret value is made with a non-cryptographic random generator, which can be predicted.",
         "Use crypto.randomUUID() / crypto.getRandomValues() in JS, or the secrets module in Python."
     ),
+    // Java: the value is often made on one line and named on the next
+    // (`float r = new Random().nextFloat(); String rememberMeKey = ...`), so a secret-like name
+    // within the next 200 characters counts.
+    rule!(
+        "code.insecure-random",
+        Medium,
+        jvm,
+        r"(?:\bnew\s+(?:java\.util\.)?Random\s*\([^)]*\)|\bMath\.random\s*\(\s*\)|\b(?:java\.util\.concurrent\.)?ThreadLocalRandom\.current\s*\(\s*\))[\s\S]{0,200}?(?:(?:\b|_)(?i:token|secret|password|passwd|nonce|salt|session|otp|csrf|api_?key|remember)|[a-z](?:Token|Secret|Password|Nonce|Salt|Session|Otp|Key|Csrf))",
+        None,
+        "A secret value is made with a non-cryptographic random generator, which can be predicted.",
+        "Use java.security.SecureRandom for tokens, keys and session values."
+    ),
     rule!(
         "code.debug-enabled",
         Medium,
