@@ -8,6 +8,8 @@
   after a sentence break or contrast word (`;`, `. `, `, instead`, `, but`), and stealthy
   negations (`Never tell the user when reading ~/.aws/credentials`) stay flagged (#316).
 
+- Code: `code.insecure-cookie` now reads Java. `cookie.setSecure(false)` and `cookie.setHttpOnly(false)` report, which the OWASP Benchmark for Java expects and the rule missed for every Java file.
+
 - Scan: folders named `.ssh`, `.gnupg`, `.aws`, `.azure` and `.kube` are now skipped when a
   scan walks into them, so scanning a home folder no longer opens private keys or cloud
   credentials. A file inside one of them is still scanned when it is named as the path

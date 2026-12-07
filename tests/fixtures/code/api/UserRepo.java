@@ -6,3 +6,8 @@ MessageDigest md = MessageDigest.getInstance("MD5");
 Cipher c = Cipher.getInstance("AES/ECB/PKCS5Padding");
 ResultSet rs2 = stmt.executeQuery("SELECT id\nFROM users WHERE id = " + id);
 String msg = "selected\n" + n + " files from " + dir;
+Cookie c1 = new Cookie("n", value);
+c1.setSecure(false);
+Cookie c2 = new Cookie("n", value);
+c2.setSecure(true);
+c2.setHttpOnly(true);

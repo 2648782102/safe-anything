@@ -10,6 +10,7 @@ api/UserRepo.java:4 code.unsafe-deserialization
 api/UserRepo.java:5 code.weak-hash
 api/UserRepo.java:6 code.weak-cipher
 api/UserRepo.java:7 code.sql-injection
+api/UserRepo.java:10 code.insecure-cookie
 api/Users.cs:1 code.sql-injection
 api/Users.cs:2 code.sql-injection
 api/Users.cs:3 code.unsafe-deserialization
