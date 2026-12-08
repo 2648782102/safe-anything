@@ -149,6 +149,8 @@ pub fn fake(name: &str) -> String {
         }
         "sentry" => ["sntr", "yu_", &body(64, HEX)].concat(),
         "vault" => ["hv", "s.", &body(100, MIXED)].concat(),
+        "vault-hyphen-end" => ["hv", "s.", &body(89, MIXED), "-"].concat(),
+        "vault-overlong" => ["hv", "s.", &body(120, MIXED), "-"].concat(),
         "vault-short" => ["hv", "s.", &body(40, MIXED)].concat(),
         "vault-legacy" => ["s.", &body(24, MIXED)].concat(),
         "newrelic" => ["NR", "AK-", &body(27, UPPER)].concat(),

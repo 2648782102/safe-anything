@@ -254,16 +254,17 @@ const AWS_SECRET_KEY: &str = concat!(
 );
 
 /// Whether a matched value can be a secret for the rule. `secret.aws-secret-key` has no prefix so
-/// its value and following character are checked here; `secret.dockerhub-token` and
-/// `secret.sendgrid-key` check their trailing boundary here instead of consuming a trailing
-/// character in the regex so adjacent tokens separated by `\n` both match and redact.
+/// its value and following character are checked here; `secret.dockerhub-token`,
+/// `secret.sendgrid-key` and `secret.vault-token` check their trailing boundary here instead of
+/// consuming a trailing character in the regex so adjacent tokens separated by `\n` both match and
+/// redact.
 pub fn plausible(id: &str, value: Option<&str>, after: &str) -> bool {
     match id {
         "secret.aws-secret-key" => {
             value.is_some_and(plausible_aws_secret)
                 && !after.starts_with(|c: char| c.is_ascii_alphanumeric() || "/+=".contains(c))
         }
-        "secret.dockerhub-token" | "secret.sendgrid-key" => {
+        "secret.dockerhub-token" | "secret.sendgrid-key" | "secret.vault-token" => {
             !after.starts_with(|c: char| c.is_ascii_alphanumeric() || "_-".contains(c))
         }
         "secret.terraform-token" => {
@@ -577,7 +578,7 @@ pub static RULES: &[Rule] = &[
     secret!(
         "secret.vault-token",
         Critical,
-        r"(?:\\[nrt]|\b)(hvs\.[A-Za-z0-9_-]{90,120})\b",
+        r"(?:\\[nrt]|\b)(hvs\.[A-Za-z0-9_-]{90,120})",
         "A HashiCorp Vault service token is written in the file."
     ),
     secret!(
