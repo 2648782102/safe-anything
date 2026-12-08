@@ -50,3 +50,10 @@ const session = getSession(); const transporter = nodemailer.createTransport({ h
 const tokenTimeout = `${Math.floor(Math.random() * 1000)}ms`;
 const profile = serialize.unserialize(req.cookies.profile);
 const prefs = JSON.parse(req.cookies.prefs);
+const data = unserialize(req.body.data); log("unserialize(");
+const hint = "use unserialize(x)";
+const s = "unserialize(";
+const t = `unserialize(`;
+const u = 'unserialize(';
+const v = deunserialize(req.body.data);
+log("unserialize(");

@@ -922,13 +922,17 @@ pub static RULES: &[Rule] = &[
     // body lets the sender run code on the server. The import can carry any name, so both
     // `serialize.unserialize(` and a bare `unserialize(` match; the word boundary before it
     // keeps `deunserialize(` quiet, and `JSON.parse(` is a different name entirely.
+    //
+    // The line is read from its start and quoted spans are consumed whole, so `unserialize(`
+    // inside one is never a candidate. A `unless` cannot do this job: the scope starts at the
+    // match, so the opening quote is already gone and `const hint = "use unserialize(x)"`
+    // was reported, while a `"unserialize(` after a real call suppressed it.
     rule!(
         "code.unsafe-deserialization",
         High,
         js,
-        r"(?m)(?:^|[^\w$])(?:\w+\.)?unserialize\s*\(",
-        // `unserialize(` inside a quoted string is text, not a call.
-        Some(r#"(?:"[^"\n]*unserialize\s*\(|'[^'\n]*unserialize\s*\(|`[^`\n]*unserialize\s*\()"#),
+        r#"(?m)^(?:[^"'`\n]*|"[^"\n]*"|'[^'\n]*'|`[^`\n]*`)*?(?:^|[^\w$"'`\n])(?:\w+\.)?unserialize\s*\("#,
+        None,
         DESER_MSG,
         DESER_FIX
     ),
