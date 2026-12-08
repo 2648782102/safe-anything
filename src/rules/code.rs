@@ -917,6 +917,21 @@ pub static RULES: &[Rule] = &[
         DESER_MSG,
         DESER_FIX
     ),
+    // `node-serialize`'s `unserialize` turns `_$$ND_FUNC$$_` values back into functions with
+    // `eval`, and a value ending in `()` runs at once (CVE-2017-5941), so a cookie or request
+    // body lets the sender run code on the server. The import can carry any name, so both
+    // `serialize.unserialize(` and a bare `unserialize(` match; the word boundary before it
+    // keeps `deunserialize(` quiet, and `JSON.parse(` is a different name entirely.
+    rule!(
+        "code.unsafe-deserialization",
+        High,
+        js,
+        r"(?m)(?:^|[^\w$])(?:\w+\.)?unserialize\s*\(",
+        // `unserialize(` inside a quoted string is text, not a call.
+        Some(r#"(?:"[^"\n]*unserialize\s*\(|'[^'\n]*unserialize\s*\(|`[^`\n]*unserialize\s*\()"#),
+        DESER_MSG,
+        DESER_FIX
+    ),
     rule!(
         "code.unsafe-deserialization",
         High,

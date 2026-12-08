@@ -18,6 +18,12 @@
 - Code: a match that starts in a comment no longer hides a live match that begins inside it
   (`// new Random()` above `double v = Math.random(); String sessionId = ...`).
 
+- Code: `code.unsafe-deserialization` now has a JavaScript entry for `node-serialize`'s
+  `unserialize(...)`, which turns `_$$ND_FUNC$$_` values back into functions with `eval` and
+  runs a value ending in `()` at once (CVE-2017-5941), so a cookie or request body lets the
+  sender run code on the server. `JSON.parse(...)` and a name that only ends in
+  `unserialize` stay quiet (#331).
+
 - Scan: folders named `.ssh`, `.gnupg`, `.aws`, `.azure` and `.kube` are now skipped when a
   scan walks into them, so scanning a home folder no longer opens private keys or cloud
   credentials. A file inside one of them is still scanned when it is named as the path

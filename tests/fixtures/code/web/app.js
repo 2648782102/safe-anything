@@ -48,3 +48,5 @@ const transporter = nodemailer.createTransport({ host: "smtp.example.com", port:
 res.cookie("sid", id, { secure: false });
 const session = getSession(); const transporter = nodemailer.createTransport({ host: "smtp.example.com", port: 587, secure: false });
 const tokenTimeout = `${Math.floor(Math.random() * 1000)}ms`;
+const profile = serialize.unserialize(req.cookies.profile);
+const prefs = JSON.parse(req.cookies.prefs);
