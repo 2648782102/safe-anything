@@ -386,6 +386,18 @@ pub static RULES: &[Rule] = &[
         CMD_MSG,
         CMD_FIX
     ),
+    // `spawn`, `spawnSync`, `execFile` and `execFileSync` hand the whole command to a shell
+    // when `{ shell: true }` is passed, so a request value in it can run other commands the
+    // way `exec` already does. The option has to sit on the same line as the call.
+    rule!(
+        "code.command-injection",
+        High,
+        js,
+        r#"(?m)(?:^|[^.\w\n]|\b(?:child_process|childProcess|cp)\.)(?:spawn|spawnSync|execFile|execFileSync)\s*\([^\n]*?\bshell\s*:\s*true\b"#,
+        None,
+        CMD_MSG,
+        CMD_FIX
+    ),
     rule!(
         "code.command-injection",
         High,

@@ -18,6 +18,11 @@
 - Code: a match that starts in a comment no longer hides a live match that begins inside it
   (`// new Random()` above `double v = Math.random(); String sessionId = ...`).
 
+- Code: `code.command-injection` now also reports a JavaScript `spawn`, `spawnSync`,
+  `execFile` or `execFileSync` call with `shell: true` on the same line, which hands the whole
+  command to a shell the way `exec` does. A call with an argument list and no shell, or with
+  `shell: false`, stays quiet (#329).
+
 - Scan: folders named `.ssh`, `.gnupg`, `.aws`, `.azure` and `.kube` are now skipped when a
   scan walks into them, so scanning a home folder no longer opens private keys or cloud
   credentials. A file inside one of them is still scanned when it is named as the path

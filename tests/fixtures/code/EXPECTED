@@ -249,3 +249,4 @@ api/hash.rb:1 code.weak-hash
 api/hash.rb:2 code.weak-hash
 api/views.py:55 code.tls-verify-off
 api/views.py:56 code.tls-verify-off
+web/app.js:51 code.command-injection
