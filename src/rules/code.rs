@@ -383,18 +383,22 @@ pub static RULES: &[Rule] = &[
     //
     // The line is read from its start so the text before the call says whether it is code: a
     // quoted span is consumed whole, so `exec(` inside one (`s = "exec("`, `compile(src, "x",
-    // "exec")`, `hint = "use exec(code)"`) is never a candidate. A `unless` cannot do this job,
-    // because `code.eval` is a LINE_TAIL rule: its scope starts at the match, so the opening
-    // quote is already gone, and a `"exec(` further along the line would silence a real call
-    // before it. The guard still keeps a method named `exec` (`runner.exec(...)`) quiet.
+    // "exec")`, `hint = "use exec(code)"`) is never a candidate. The spans are escape-aware, or
+    // an escaped quote (`print("a\"b")`) would end the span early and hide a real call after it.
+    // A `unless` cannot do this job, because `code.eval` is a LINE_TAIL rule: its scope starts at
+    // the match, so the opening quote is already gone, and a `"exec(` further along the line
+    // would silence a real call before it. The guard still keeps a method named `exec`
+    // (`runner.exec(...)`) quiet.
     rule!(
         "code.eval",
         High,
         py,
-        r#"(?m)^(?:[^"'\n]*|"[^"\n]*"|'[^'\n]*')*?(?:^|[^\w.$"'\n])exec\s*\("#,
+        r#"(?m)^(?:[^"'\\\n]*|\\.|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')*?(?:^|[^\w.$"'\\\n])exec\s*\("#,
         // `def exec(self, cmd):` declares a method; the space before `exec` would otherwise
-        // satisfy the guard and the declaration would be reported as a call.
-        Some(r"^(?:async\s+)?def\s+"),
+        // satisfy the guard and the declaration would be reported as a call. The exception names
+        // `exec` itself, so a real call elsewhere on a `def` line (`def handler(): exec(code)`)
+        // and one in a default argument are still reported.
+        Some(r"^(?:async\s+)?def\s+exec\s*\("),
         "Code is evaluated from a string at run time; if any part comes from input, an attacker can run code.",
         "Remove exec. Parse data with JSON.parse / json.loads, or map allowed inputs to functions."
     ),

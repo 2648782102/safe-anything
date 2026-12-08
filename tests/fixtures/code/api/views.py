@@ -66,3 +66,8 @@ s = "exec("
 c = compile(src, "<s>", "exec")
 async def exec(self, cmd):
     pass
+print("a\"b"); exec(request.form["code"])
+def handler(): exec(request.form["code"])
+def handler(cmd=exec(code)): pass
+print('a\'b'); exec(code)
+s = "a\"exec("
