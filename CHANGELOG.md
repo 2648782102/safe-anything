@@ -18,6 +18,11 @@
 - Code: a match that starts in a comment no longer hides a live match that begins inside it
   (`// new Random()` above `double v = Math.random(); String sessionId = ...`).
 
+- Secrets: a new critical rule `secret.vault-token` reports a HashiCorp Vault service token
+  (`hvs.` followed by 90 to 120 characters), which none of the provider token rules matched
+  and which `secret.hardcoded-password` did not catch either. A Vault token reads every secret
+  its policy allows, so one in a repository often gives away all the others (#334).
+
 - Scan: folders named `.ssh`, `.gnupg`, `.aws`, `.azure` and `.kube` are now skipped when a
   scan walks into them, so scanning a home folder no longer opens private keys or cloud
   credentials. A file inside one of them is still scanned when it is named as the path

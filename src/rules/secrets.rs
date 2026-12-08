@@ -575,6 +575,12 @@ pub static RULES: &[Rule] = &[
         "A Sentry user auth token is written in the file."
     ),
     secret!(
+        "secret.vault-token",
+        Critical,
+        r"(?:\\[nrt]|\b)(hvs\.[A-Za-z0-9_-]{90,120})\b",
+        "A HashiCorp Vault service token is written in the file."
+    ),
+    secret!(
         "secret.newrelic-key",
         Critical,
         r"(?:\\[nrt]|\b)(NRAK-[A-Z0-9]{27})\b",
