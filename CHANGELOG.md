@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Code: `code.debug-enabled` now reads the two other ways Flask turns the Werkzeug debugger on,
+  `app.debug = True` and `app.config["DEBUG"] = True`, plus `app.config.update(DEBUG=True)`.
+  The debugger runs code typed into the error page. `app.debug = False`, a computed value and
+  an unrelated `self.debug = True` stay quiet (#333).
+
 - Agent: `agent.sensitive-file-access` now skips credential paths that appear under a
   forbidding instruction in the same clause (such as `Never read ~/.ssh or ~/.aws/credentials`,
   `Do not access ~/.ssh`, or `Must not touch ~/.ssh/id_rsa`). Positive reads, instructions

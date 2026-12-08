@@ -885,6 +885,19 @@ pub static RULES: &[Rule] = &[
         "The app runs in debug mode; the debugger can run code and leaks internals.",
         "Turn debug off outside local development (read it from the environment)."
     ),
+    // Flask documents two more ways to turn the Werkzeug debugger on, which runs code typed
+    // into the error page: `app.debug = True` and `app.config["DEBUG"] = True`, plus
+    // `app.config.update(DEBUG=True)`. `app` is required so an unrelated `self.debug = True`
+    // stays quiet, and `False` or a computed value is not a literal `True`.
+    rule!(
+        "code.debug-enabled",
+        Medium,
+        py,
+        r#"\bapp\.debug\s*=\s*True\b|\bapp\.config\[\s*['"]DEBUG['"]\s*\]\s*=\s*True\b|\bapp\.config\.update\([^)]*\bDEBUG\s*=\s*True\b"#,
+        None,
+        "The app runs in debug mode; the debugger can run code and leaks internals.",
+        "Turn debug off outside local development (read it from the environment)."
+    ),
     rule!(
         "code.debug-enabled",
         Medium,
