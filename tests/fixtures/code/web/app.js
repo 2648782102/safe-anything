@@ -50,3 +50,9 @@ const session = getSession(); const transporter = nodemailer.createTransport({ h
 const tokenTimeout = `${Math.floor(Math.random() * 1000)}ms`;
 spawn("git log " + ref, { shell: true });
 spawn("git", ["log", ref]);
+spawn("git", ["log", req.query.ref], { "shell": true });
+spawn('git', ['log', ref], { 'shell': true });
+spawn("git", ["log", ref], { shell: false });
+spawn("git", ["log", ref], { shell: false }); configure({ shell: true });
+spawn("git", ["log", ref], { "shell": false }); configure({ "shell": true });
+spawn(getCmd(), { shell: true });
