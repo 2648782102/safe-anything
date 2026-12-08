@@ -848,7 +848,12 @@ pub static RULES: &[Rule] = &[
         "code.cors-wildcard",
         Low,
         code,
-        r#"Access-Control-Allow-Origin['"]?\s*[,:]\s*['"]\*['"]"#,
+        // The header name and the `*` are written three ways: as a call with two arguments
+        // (`setHeader("Access-Control-Allow-Origin", "*")`), as one string where the `*` has no
+        // quote of its own (PHP's `header("Access-Control-Allow-Origin: *")`), and as an
+        // assignment (`response.headers["Access-Control-Allow-Origin"] = "*"`). A fixed origin
+        // has something other than `*` after the separator, so it stays quiet.
+        r#"Access-Control-Allow-Origin['"]?\s*(?:[,:]\s*['"]\*['"]|['"]?\s*[,:]\s*\*\s*['"]|['"]?\s*\]?\s*=\s*['"]\*['"])"#,
         None,
         "CORS allows every origin. Fine for public data; risky for anything behind a login.",
         "List the origins that may call the API instead of *."
