@@ -379,16 +379,22 @@ pub static RULES: &[Rule] = &[
     ),
     // Python's `exec` runs a whole block of code from a string, the way `eval` runs one
     // expression. Only Python: in JavaScript and Ruby a bare `exec(` is a process call, which
-    // `code.command-injection` already covers. The same `(?:^|[^\w.$\n])` guard keeps a method
-    // named `exec` (`runner.exec(...)`) and the `"exec"` mode string in `compile(...)` quiet.
+    // `code.command-injection` already covers.
+    //
+    // The line is read from its start so the text before the call says whether it is code: a
+    // quoted span is consumed whole, so `exec(` inside one (`s = "exec("`, `compile(src, "x",
+    // "exec")`, `hint = "use exec(code)"`) is never a candidate. A `unless` cannot do this job,
+    // because `code.eval` is a LINE_TAIL rule: its scope starts at the match, so the opening
+    // quote is already gone, and a `"exec(` further along the line would silence a real call
+    // before it. The guard still keeps a method named `exec` (`runner.exec(...)`) quiet.
     rule!(
         "code.eval",
         High,
         py,
-        r"(?m)(?:^|[^\w.$\n])exec\s*\(",
-        // `exec(` inside a quoted string is text, not a call: `s = "exec("` and the `"exec"`
-        // mode of `compile(...)` are the two shapes this keeps quiet.
-        Some(r#"(?:"[^"\n]*exec\s*\(|'[^'\n]*exec\s*\()"#),
+        r#"(?m)^(?:[^"'\n]*|"[^"\n]*"|'[^'\n]*')*?(?:^|[^\w.$"'\n])exec\s*\("#,
+        // `def exec(self, cmd):` declares a method; the space before `exec` would otherwise
+        // satisfy the guard and the declaration would be reported as a call.
+        Some(r"^(?:async\s+)?def\s+"),
         "Code is evaluated from a string at run time; if any part comes from input, an attacker can run code.",
         "Remove exec. Parse data with JSON.parse / json.loads, or map allowed inputs to functions."
     ),

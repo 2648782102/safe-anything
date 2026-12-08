@@ -58,3 +58,11 @@ will_verify = context.verify_mode != ssl.CERT_NONE
 if ctx.verify_mode == ssl.CERT_NONE: raise ValueError("insecure")
 exec(request.form["code"])
 runner.exec(request.form["code"])
+exec(request.form["code"]); log("exec(")
+def exec(self, cmd):
+    pass
+hint = "use exec(code)"
+s = "exec("
+c = compile(src, "<s>", "exec")
+async def exec(self, cmd):
+    pass
