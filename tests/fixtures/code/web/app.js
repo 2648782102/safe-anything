@@ -57,3 +57,7 @@ const t = `unserialize(`;
 const u = 'unserialize(';
 const v = deunserialize(req.body.data);
 log("unserialize(");
+print("a\"b"); unserialize(req.body.data);
+print('a\'b'); unserialize(req.body.data);
+const tpl = `a\`b`; unserialize(req.body.data);
+const esc = "a\"unserialize(";

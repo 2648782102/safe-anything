@@ -924,14 +924,16 @@ pub static RULES: &[Rule] = &[
     // keeps `deunserialize(` quiet, and `JSON.parse(` is a different name entirely.
     //
     // The line is read from its start and quoted spans are consumed whole, so `unserialize(`
-    // inside one is never a candidate. A `unless` cannot do this job: the scope starts at the
-    // match, so the opening quote is already gone and `const hint = "use unserialize(x)"`
-    // was reported, while a `"unserialize(` after a real call suppressed it.
+    // inside one is never a candidate. The spans are escape-aware, or an escaped quote
+    // (`print("a\"b")`) would end the span early and hide a real call after it. A `unless` cannot
+    // do this job: the scope starts at the match, so the opening quote is already gone and
+    // `const hint = "use unserialize(x)"` was reported, while a `"unserialize(` after a real
+    // call suppressed it.
     rule!(
         "code.unsafe-deserialization",
         High,
         js,
-        r#"(?m)^(?:[^"'`\n]*|"[^"\n]*"|'[^'\n]*'|`[^`\n]*`)*?(?:^|[^\w$"'`\n])(?:\w+\.)?unserialize\s*\("#,
+        r#"(?m)^(?:[^"'`\\\n]*|\\.|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\\n]|\\.)*`)*?(?:^|[^\w$"'`\\\n])(?:\w+\.)?unserialize\s*\("#,
         None,
         DESER_MSG,
         DESER_FIX
