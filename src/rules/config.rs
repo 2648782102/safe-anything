@@ -36,66 +36,142 @@ fn workflow_or_action(f: &FileInfo) -> bool {
     workflow(f) || f.name == "action.yml" || f.name == "action.yaml"
 }
 
-// A `#` inside a block scalar is script text, not a YAML comment.
-fn block_scalar_indent(line: &str) -> Option<(usize, Option<usize>)> {
-    let trimmed = line.trim_start();
-    let content = trimmed.strip_prefix("- ").map_or(trimmed, str::trim_start);
-    let indent = line.len() - content.len();
-    let (key, value) = content.split_once(':')?;
-    if !matches!(key.trim(), "run" | "script") {
-        return None;
-    }
-    let value = value.trim_start();
-    if !value.starts_with('|') && !value.starts_with('>') {
-        return None;
-    }
-    let indicator: Vec<char> = value[1..].split('#').next()?.trim().chars().collect();
-    let valid = match indicator.as_slice() {
-        [] => true,
-        [one] => matches!(one, '+' | '-' | '1'..='9'),
-        [one, two] => {
-            (matches!(one, '+' | '-') && matches!(two, '1'..='9'))
-                || (matches!(one, '1'..='9') && matches!(two, '+' | '-'))
-        }
-        _ => false,
-    };
-    let explicit = indicator
-        .iter()
-        .find(|c| c.is_ascii_digit())
-        .and_then(|c| c.to_digit(10))
-        .map(|n| indent + n as usize);
-    valid.then_some((indent, explicit))
+/// Whether an action runs the input with this name (`command`, `install-cmd`, `inlineScript`).
+fn command_key(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    matches!(key.as_str(), "run" | "prepare")
+        || key.ends_with("script")
+        || key.contains("command")
+        || key.contains("cmd")
 }
 
-/// For each line (1-based, index 0 unused), whether it is script text inside a `run:` or
-/// `script:` block scalar.
-fn block_scalar_lines(text: &Text) -> Vec<bool> {
-    let total = text.line_of(text.src.len());
-    let mut mask = vec![false; total + 1];
-    let mut block: Option<(usize, Option<usize>)> = None;
-    for (n, inside) in mask.iter_mut().enumerate().skip(1) {
-        let line = text.line(n);
-        let indent = line.len() - line.trim_start().len();
-        if let Some((header_indent, content_indent)) = block {
-            if line.trim().is_empty() {
+/// Whether a value written below this key is a script. `afterBuild: |` is one, but on one line
+/// such a name mostly holds data (`push-before-sha`). Others (`tags`, `body`) are data.
+fn script_key(key: &str) -> bool {
+    let lower = key.to_ascii_lowercase();
+    command_key(key) || lower.contains("before") || lower.contains("after")
+}
+
+/// A variable is how a script gets outside text safely, and an output is only a value, so nothing
+/// directly under these keys is a script, whatever its name.
+const DATA_PARENTS: [&str; 2] = ["env", "outputs"];
+
+/// What a workflow line holds.
+#[derive(Clone, Copy, PartialEq)]
+enum Held {
+    Data,
+    Script,
+    /// Script text in a single-quoted value, where YAML writes each `'` twice.
+    QuotedScript,
+    /// Script text in a `|` or `>` block, where a `#` is not a YAML comment.
+    ScriptBlock,
+    /// A `{ key: value }` mapping, which has its own keys.
+    Flow,
+}
+
+/// A value that can go on over the next lines.
+struct OpenValue {
+    /// Its lines are indented more than this.
+    outer: usize,
+    held: Held,
+    block: bool,
+    /// How far a block's own lines are indented, once known.
+    inner: Option<usize>,
+}
+
+/// What each line (1-based, index 0 unused) holds, read from the key that owns it.
+fn held_by_lines(text: &Text) -> Vec<Held> {
+    let mut lines = vec![Held::Data; text.line_of(text.src.len()) + 1];
+    // The keys above the line: column, name, and whether a value below it is a script.
+    let mut keys: Vec<(usize, &str, bool)> = Vec::new();
+    let mut open: Option<OpenValue> = None;
+    for (n, held) in lines.iter_mut().enumerate().skip(1) {
+        let line = text.line(n).trim_end();
+        let mut content = line.trim_start();
+        let indent = line.len() - content.len();
+        if content.is_empty() {
+            continue;
+        }
+        let comment = content.starts_with('#');
+        if let Some(value) = open.as_mut().filter(|v| indent > v.outer) {
+            if !value.block {
+                if !comment {
+                    *held = value.held;
+                }
                 continue;
             }
-            if indent <= header_indent {
-                block = None;
-            } else {
-                let content_indent = content_indent.unwrap_or_else(|| {
-                    block = Some((header_indent, Some(indent)));
-                    indent
-                });
-                *inside = indent >= content_indent;
+            if indent >= *value.inner.get_or_insert(indent) {
+                *held = value.held;
                 continue;
             }
         }
-        if let Some((header_indent, explicit_content_indent)) = block_scalar_indent(line) {
-            block = Some((header_indent, explicit_content_indent));
+        open = None;
+        if comment {
+            continue;
         }
+        while let Some(item) = content.strip_prefix("- ") {
+            content = item.trim_start();
+        }
+        if content == "-" {
+            continue;
+        }
+        let column = line.len() - content.len();
+        while keys.last().is_some_and(|k| k.0 >= column) {
+            keys.pop();
+        }
+        let (outer, script, value) = if let Some(c) = YAML_KEY.captures(content) {
+            let key = c
+                .get(1)
+                .or(c.get(2))
+                .or(c.get(3))
+                .map_or("", |k| k.as_str());
+            let parent = keys.last().map_or("", |k| k.1);
+            let data = DATA_PARENTS.contains(&parent);
+            if !data && matches!(key, "run" | "script") || parent == "with" && command_key(key) {
+                *held = Held::Script;
+            }
+            let script = !data && script_key(key);
+            keys.push((column, key, script));
+            (column, script, c.get(4).map_or("", |v| v.as_str()))
+        } else {
+            let script = keys.last().is_none_or(|k| k.2);
+            if content.starts_with('{') {
+                if keys.last().is_none_or(|k| !DATA_PARENTS.contains(&k.1)) {
+                    *held = Held::Flow;
+                }
+            } else if script {
+                *held = Held::Script;
+            }
+            let list_item = column > indent;
+            let outer = keys.last().filter(|_| !list_item).map_or(indent, |k| k.0);
+            (outer, script, content)
+        };
+        // `steps: &name` and `run: !!str |` have an anchor or a tag before the value.
+        let value = YAML_PROPERTIES.replace(value, "");
+        let quoted = value.starts_with('\'');
+        if quoted && *held == Held::Script {
+            *held = Held::QuotedScript;
+        }
+        // Text of no key, such as `---`, owns nothing.
+        if keys.is_empty() || value.is_empty() || value.starts_with(['#', '{', '[', '*']) {
+            continue;
+        }
+        let block = YAML_BLOCK.captures(&value);
+        open = Some(OpenValue {
+            outer,
+            held: match script {
+                false => Held::Data,
+                true if block.is_some() => Held::ScriptBlock,
+                true if quoted => Held::QuotedScript,
+                true => Held::Script,
+            },
+            block: block.is_some(),
+            inner: block
+                .and_then(|b| b.get(1)?.as_str().parse::<usize>().ok())
+                .map(|explicit| outer + explicit),
+        });
     }
-    mask
+    lines
 }
 
 fn shell_or_workflow(f: &FileInfo) -> bool {
@@ -112,7 +188,7 @@ fn server_conf(f: &FileInfo) -> bool {
 }
 
 macro_rules! rule {
-    ($id:literal, $sev:ident, $files:ident, $pat:literal, $unless:expr, $msg:literal, $fix:literal) => {
+    ($id:literal, $sev:ident, $files:ident, $pat:expr, $unless:expr, $msg:literal, $fix:literal) => {
         Rule {
             id: $id,
             family: Family::Config,
@@ -123,6 +199,13 @@ macro_rules! rule {
             message: $msg,
             fix: $fix,
         }
+    };
+}
+
+/// The `github` fields an outsider writes.
+macro_rules! gha_outside {
+    () => {
+        r"github\.(?:event\.(?:issue|pull_request|comment|review|review_comment|discussion|head_commit|commits|pages)[\w.\[\]*]*\.(?:title|body|message|name|label|ref|email|default_branch)|event\.workflow_run\.(?:head_branch|display_title|head_commit\.(?:message|(?:author|committer)\.(?:name|email)))|head_ref)"
     };
 }
 
@@ -203,7 +286,11 @@ pub static RULES: &[Rule] = &[
         "config.gha-script-injection",
         High,
         workflow_or_action,
-        r"\$\{\{\s*github\.(?:event\.(?:issue|pull_request|comment|review|review_comment|discussion|head_commit|commits|pages)[\w.\[\]*]*\.(?:title|body|message|name|label|ref|email|default_branch)|event\.workflow_run\.(?:head_branch|display_title|head_commit\.(?:message|(?:author|committer)\.(?:name|email)))|head_ref)\s*\}\}",
+        // Any expression that names an outside field. `keep` reads whether its text is the result.
+        concat!(
+            r"\$\{\{(?:[^'}$]|'[^'\n]*'|''[^'\n]*'')*?\b",
+            gha_outside!()
+        ),
         None,
         "Text an outsider controls (a PR title, issue body, branch name) is pasted into the workflow, so it can run commands.",
         "Pass it through an env: variable and use \"$VAR\" in the script."
@@ -296,8 +383,24 @@ static FROM: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 static USER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^[ \t]*USER[ \t]+(\S+)").unwrap());
-static YAML_KEY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\s*-?\s*([A-Za-z_][\w-]*)\s*:\s*\S").unwrap());
+static YAML_KEY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"^(?:"([^"]*)"|'([^']*)'|([^"'{\[|>].*?))\s*:(?:\s+(.*))?$"#).unwrap()
+});
+static YAML_PROPERTIES: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:[&!]\S*(?:\s+|$))+").unwrap());
+static YAML_BLOCK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[|>][+-]?([1-9])?[+-]?(?:\s+#.*)?$").unwrap());
+// A script in a `{ ... }` mapping. Only a quoted value can hold the braces of a `${{ }}` there.
+// `env: { ... }` and other quoted values are matched whole, without the group, to step over them.
+static YAML_FLOW_SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?x)
+        [{,]\s*["']?env["']?\s*:\s*\{ (?: [^'"}] | '[^']*' | "(?:[^"\\]|\\.)*" )* \}
+        | [{,]\s*["']?(?:run|script)["']?\s*:\s*( '(?:[^']|'')*' | "(?:[^"\\]|\\.)*" )
+        | [{,:\[]\s*(?: '(?:[^']|'')*' | "(?:[^"\\]|\\.)*" )"#,
+    )
+    .unwrap()
+});
 // A YAML key needs a space or the line end after its colon, so `C:\Windows\...` in a `run: |`
 // block is a command, not a key.
 static STEP_KEY: LazyLock<Regex> =
@@ -309,8 +412,8 @@ static PUBLIC_ACCESS_OFF: LazyLock<Regex> =
     LazyLock::new(|| rule_regex("config.tf-public-access-block"));
 static OPEN_CIDR: LazyLock<Regex> = LazyLock::new(|| rule_regex("config.tf-open-ingress"));
 static PUBLIC_ACL: LazyLock<Regex> = LazyLock::new(|| rule_regex("config.tf-public-bucket"));
-static GHA_SCRIPT_INJECTION: LazyLock<Regex> =
-    LazyLock::new(|| rule_regex("config.gha-script-injection"));
+static GHA_OUTSIDE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(concat!("^(?:", gha_outside!(), ")$")).unwrap());
 // Re-used in `keep` after stripping a trailing `#` comment from a matched line.
 static REMOTE_SCRIPT: LazyLock<Regex> = LazyLock::new(|| rule_regex("config.remote-script"));
 static PRIVILEGED: LazyLock<Regex> = LazyLock::new(|| rule_regex("config.privileged-container"));
@@ -479,6 +582,200 @@ fn strip_shell_comment(line: &str, powershell: bool) -> &str {
     line
 }
 
+/// What a `( ... )` in a `${{ }}` expression does with the text in it.
+#[derive(PartialEq)]
+enum GhaKind {
+    /// Plain brackets, or the whole expression: gives it on.
+    Brackets,
+    /// `format(...)`: gives on the arguments its template names.
+    Format,
+    /// Any other function, such as `contains(...)`: does not give it on.
+    Other,
+}
+
+/// A `( ... )` in a `${{ }}` expression, or the whole expression. `Some` is a value known to be
+/// true or false whatever the event, such as `true` or `'text'`.
+struct GhaGroup {
+    kind: GhaKind,
+    /// An earlier argument that the group gives on is outside text.
+    gives: bool,
+    /// How many arguments came before this one.
+    argument: usize,
+    /// The first argument is only a string, so `named` has every argument a template uses.
+    literal: bool,
+    named: HashSet<usize>,
+    /// An earlier side of `||` in this argument is outside text.
+    outside: bool,
+    /// The earlier sides of `||`, taken together. After a true one, the rest is never read.
+    sides: Option<bool>,
+    /// The earlier operands of `&&` on this side. After a false one, the rest is never read.
+    operands: Option<bool>,
+    /// The operand being read.
+    truth: Option<bool>,
+    /// The operand being read is outside text.
+    operand: bool,
+    /// The operand is compared or negated, so it only gives true or false.
+    tested: bool,
+}
+
+impl GhaGroup {
+    fn new(kind: GhaKind) -> Self {
+        Self {
+            kind,
+            gives: false,
+            argument: 0,
+            literal: true,
+            named: HashSet::new(),
+            outside: false,
+            sides: Some(false),
+            operands: Some(true),
+            truth: None,
+            operand: false,
+            tested: false,
+        }
+    }
+
+    /// At `&&`: the left side is the result only when it is empty or false.
+    fn end_operand(&mut self) {
+        let truth = self.truth.take().filter(|_| !self.tested);
+        self.operands = match (self.operands, truth) {
+            (Some(false), _) | (_, Some(false)) => Some(false),
+            (Some(true), Some(true)) => Some(true),
+            _ => None,
+        };
+        self.operand = false;
+        self.tested = false;
+    }
+
+    /// At `||`, or where an argument ends.
+    fn end_side(&mut self) {
+        let read = self.sides != Some(true) && self.operands != Some(false);
+        self.outside |= self.operand && !self.tested && read;
+        self.end_operand();
+        self.sides = match (self.sides, self.operands) {
+            (Some(true), _) | (_, Some(true)) => Some(true),
+            (Some(false), Some(false)) => Some(false),
+            _ => None,
+        };
+        self.operands = Some(true);
+    }
+
+    /// At `,`, or where the group ends, after `end_side`.
+    fn end_argument(&mut self) {
+        // `{0}` is the argument after the template.
+        let template = self.argument == 0 || !self.literal;
+        self.gives |= self.outside
+            && match self.kind {
+                GhaKind::Brackets => true,
+                GhaKind::Format => template || self.named.contains(&(self.argument - 1)),
+                GhaKind::Other => false,
+            };
+        self.argument += 1;
+        self.outside = false;
+        self.sides = Some(false);
+    }
+}
+
+/// The numbers in a `format` template's `{0}`, `{1}`. An escaped `{{0}}` counts too: one too many
+/// is a false alarm, one too few hides an injection.
+fn placeholders(template: &str) -> impl Iterator<Item = usize> {
+    template.split('{').skip(1).filter_map(|part| {
+        let end = part.find(|c: char| !c.is_ascii_digit())?;
+        part[..end].parse().ok()
+    })
+}
+
+/// Whether a word in an expression is a constant that is always true or always false.
+fn gha_constant(word: &str) -> Option<bool> {
+    match word {
+        "true" => Some(true),
+        "false" | "null" => Some(false),
+        _ if word.starts_with(|c: char| c.is_ascii_digit()) => {
+            word.parse::<f64>().ok().map(|n| n != 0.0)
+        }
+        _ => None,
+    }
+}
+
+/// Whether the result of a `${{ }}` expression can be text an outsider controls. `expr` starts
+/// after the `${{`, and `quote` is how its strings are quoted: `'`, or `''` inside a single-quoted
+/// YAML value. Keeps its own stack, so deep brackets in a hostile file can't overflow ours.
+fn gives_outside_text(expr: &str, quote: &str) -> bool {
+    let mut groups = vec![GhaGroup::new(GhaKind::Brackets)];
+    let mut rest = expr.trim_start();
+    while let Some(group) = groups.last_mut() {
+        if group.argument == 0 && !rest.starts_with(['\'', ',', ')']) {
+            group.literal = false;
+        }
+        let word = rest
+            .find(|c: char| !c.is_ascii_alphanumeric() && !"_-.*[]".contains(c))
+            .unwrap_or(rest.len());
+        if word > 0 {
+            let (name, after) = rest.split_at(word);
+            rest = after.trim_start();
+            if let Some(args) = rest.strip_prefix('(') {
+                groups.push(GhaGroup::new(if name.eq_ignore_ascii_case("format") {
+                    GhaKind::Format
+                } else {
+                    GhaKind::Other
+                }));
+                rest = args;
+            } else {
+                group.operand |= GHA_OUTSIDE.is_match(name);
+                group.truth = gha_constant(name);
+            }
+        } else if rest.starts_with("}}") {
+            group.end_side();
+            group.end_argument();
+            return group.gives && groups.len() == 1;
+        } else if let Some(after) = rest.strip_prefix("||") {
+            group.end_side();
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix(',') {
+            group.end_side();
+            group.end_argument();
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("&&") {
+            group.end_operand();
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix(['=', '!', '<', '>']) {
+            group.tested = true;
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix('(') {
+            groups.push(GhaGroup::new(GhaKind::Brackets));
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix(')') {
+            group.end_side();
+            // The truth of a function's arguments says nothing about its result.
+            let truth = group.sides.filter(|_| group.kind == GhaKind::Brackets);
+            group.end_argument();
+            let gives = group.gives;
+            groups.pop();
+            if let Some(outer) = groups.last_mut() {
+                outer.operand |= gives;
+                outer.truth = truth;
+            }
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix(quote) {
+            match after.find(['\'', '\n']) {
+                Some(end) if after[end..].starts_with(quote) => {
+                    // A quote inside a string is doubled, so it reads as two strings in a row.
+                    group.truth = Some(end > 0 || group.truth.is_some());
+                    if group.kind == GhaKind::Format && group.argument == 0 {
+                        group.named.extend(placeholders(&after[..end]));
+                    }
+                    rest = &after[end + quote.len()..];
+                }
+                _ => return false,
+            }
+        } else {
+            return false;
+        }
+        rest = rest.trim_start();
+    }
+    false
+}
+
 /// Where a YAML `#` comment starts in `line`: a `#` at the start or after a space or tab, outside
 /// a quoted scalar. A quote opens only where a scalar can start, so an apostrophe inside a plain
 /// word does not hide a comment.
@@ -575,7 +872,7 @@ pub struct HclWalk {
 
 #[derive(Default)]
 struct FileFacts {
-    script_lines: Option<Vec<bool>>,
+    held: Option<Vec<Held>>,
     docker: Option<DockerFacts>,
 }
 
@@ -803,23 +1100,33 @@ pub fn keep(file: &FileInfo, text: &Text, f: &Finding, hcl: &mut HclWalk) -> boo
         }
         "config.gha-script-injection" if workflow_or_action(file) => {
             let line = text.line(f.line);
-            let in_script = hcl
-                .facts
-                .script_lines
-                .get_or_insert_with(|| block_scalar_lines(text))[f.line];
-            if in_script {
-                return true;
+            let held = hcl.facts.held.get_or_insert_with(|| held_by_lines(text))[f.line];
+            let code = match held {
+                Held::ScriptBlock => line,
+                _ => &line[..yaml_comment_start(line).unwrap_or(line.len())],
+            };
+            // An expression can end on a later line, so read it from the whole file.
+            let rest = &text.src[text.line_start(f.line)..];
+            let pasted = |start: usize, part: &str, quote: &str| {
+                part.match_indices("${{")
+                    .any(|(at, open)| gives_outside_text(&rest[start + at + open.len()..], quote))
+            };
+            match held {
+                Held::Data => false,
+                Held::Script | Held::ScriptBlock => pasted(0, code, "'"),
+                Held::QuotedScript => pasted(0, code, "''"),
+                Held::Flow => YAML_FLOW_SCRIPT
+                    .captures_iter(code)
+                    .filter_map(|c| c.get(1))
+                    .any(|script| {
+                        let quote = if script.as_str().starts_with('\'') {
+                            "''"
+                        } else {
+                            "'"
+                        };
+                        pasted(script.start(), script.as_str(), quote)
+                    }),
             }
-            if let Some(comment) = yaml_comment_start(line) {
-                let code = &line[..comment];
-                if !GHA_SCRIPT_INJECTION.is_match(code) {
-                    return false;
-                }
-            }
-            !line.trim_start().starts_with('#')
-                && YAML_KEY
-                    .captures(line)
-                    .is_none_or(|c| &c[1] == "run" || &c[1] == "script")
         }
         "config.privileged-container" | "config.k8s-host-access" => {
             let line = text.line(f.line);
@@ -1127,11 +1434,79 @@ mod tests {
     }
 
     #[test]
+    fn outside_text_counts_only_when_it_is_the_result_of_the_expression() {
+        let nested = format!(
+            "{}a{} && github.head_ref }}}}",
+            "(".repeat(50_000),
+            ")".repeat(50_000)
+        );
+        for (expr, outside) in [
+            ("github.head_ref }}", true),
+            ("\n  github.head_ref\n}}", true),
+            ("github.event.commits[0].message }}", true),
+            ("true && (github.head_ref || 'x') }}", true),
+            ("format(github.event.issue.title, 1) }}", true),
+            ("format('it''s {0}', github.head_ref) }}", true),
+            (&nested, true),
+            ("github.actor && true || github.head_ref }}", true),
+            ("github.actor || false || github.head_ref }}", true),
+            ("true == github.actor || github.head_ref }}", true),
+            ("!true || github.head_ref }}", true),
+            ("format('{1}', true || 1, github.head_ref) }}", true),
+            ("contains('a', true) || github.head_ref }}", true),
+            ("matrix.a['b'] || github.head_ref }}", true),
+            ("'' || 0 || null || github.head_ref }}", true),
+            ("'''' && github.head_ref }}", true),
+            ("true || github.head_ref }}", false),
+            ("github.actor || 'x' || github.head_ref }}", false),
+            ("github.actor && false && github.head_ref }}", false),
+            ("(github.actor || 1) || github.head_ref }}", false),
+            ("(0 || '') && github.head_ref }}", false),
+            ("format(inputs.a, 1, github.head_ref) }}", true),
+            ("format('{0}' || inputs.a, 1, github.head_ref) }}", true),
+            ("format(('{1}'), 1, github.head_ref) }}", true),
+            ("format('{0}{01}', 1, github.head_ref) }}", true),
+            ("format('{0}', format('{1}', 1, github.head_ref)) }}", true),
+            ("format('{0}', 1 || 2, github.head_ref) }}", false),
+            ("format('{0}', format('{0}', 1, github.head_ref)) }}", false),
+            ("format('{1}', format('{0}', github.head_ref), 1) }}", false),
+            ("github.head_ref == 'main' }}", false),
+            ("'main' != github.head_ref }}", false),
+            ("!github.head_ref }}", false),
+            ("github.head_ref && 'pr' || 'push' }}", false),
+            ("format('{0}', github.head_ref) == 'main' }}", false),
+            ("startsWith(github.head_ref, 'a') }}", false),
+            ("'github.head_ref' }}", false),
+            ("github.head_ref_name }}", false),
+            ("github.head_ref", false),
+            ("github.head_ref ${{ 1 }}", false),
+            ("github.head_ref) }}", false),
+            ("'open\n' || github.head_ref }}", false),
+        ] {
+            let shown = &expr[..expr.len().min(60)];
+            assert_eq!(gives_outside_text(expr, "'"), outside, "{shown}");
+            let doubled = expr.replace('\'', "''");
+            assert_eq!(gives_outside_text(&doubled, "''"), outside, "'' {shown}");
+        }
+    }
+
+    #[test]
     fn script_lines_are_the_lines_of_run_and_script_blocks() {
         let src = "jobs:\n  a:\n    steps:\n      - run: |\n          one\n\n          two: 2\n      - name: x\n        script: >-\n          three\n        env:\n          K: v\n";
-        let mask = block_scalar_lines(&Text::new(src));
-        let lines: Vec<usize> = (1..mask.len()).filter(|&n| mask[n]).collect();
+        let held = held_by_lines(&Text::new(src));
+        let lines: Vec<usize> = (1..held.len())
+            .filter(|&n| held[n] == Held::ScriptBlock)
+            .collect();
         assert_eq!(lines, [5, 7, 10]);
+    }
+
+    #[test]
+    fn a_lone_dash_or_document_start_does_not_own_the_lines_below_it() {
+        let src = "---\n  jobs:\n    a:\n      steps:\n        -\n          name: x\n          run: |\n            one\n        -\n          env:\n            A: b\n          run: two\n";
+        let held = held_by_lines(&Text::new(src));
+        let lines: Vec<usize> = (1..held.len()).filter(|&n| held[n] != Held::Data).collect();
+        // The `run:` lines and the block; `---` is text of no key, so it counts as a script.
+        assert_eq!(lines, [1, 7, 8, 12]);
     }
 
     #[test]

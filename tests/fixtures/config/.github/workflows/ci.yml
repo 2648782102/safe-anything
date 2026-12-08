@@ -40,3 +40,161 @@ jobs:
         with:
           script: |
             # ${{ github.event.pull_request.body }}
+      - run: echo "${{ github.head_ref || github.ref_name }}"
+      - run: echo "${{ github.event_name == 'pull_request' && github.event.pull_request.title || 'none' }}"
+      - run: echo "${{ contains(fromJSON('["a", "b"]'), github.actor) && github.head_ref }}"
+      - run: echo "${{ format('{0}-{1}', github.run_id, github.event.issue.title) }}"
+      - run: echo "${{ github.head_ref == 'main' || github.ref_name }}"
+      - run: echo "${{ github.head_ref && 'pr' || 'push' }}"
+      - run: echo "${{ contains(github.event.pull_request.title, 'fix') && 'fix' || 'other' }}"
+      - run: echo "${{ (github.head_ref || github.ref_name) == 'main' && 'prod' || 'dev' }}"
+      - run: echo "${{ 'not || github.head_ref || here' }}"
+      - run: echo "$BRANCH"
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+      - uses: docker/metadata-action@v5
+        with:
+          tags: |
+            type=raw,value=${{ github.head_ref || github.ref_name }}
+      - uses: nick-fields/retry@v3
+        with:
+          command: |
+            git push origin ${{ github.head_ref }}
+      - uses: azure/cli@v2
+        with:
+          inlineScript: |
+            title: ${{ github.event.issue.title }}
+      - run:
+          echo "${{ github.event.pull_request.head.ref || github.ref_name }}"
+        env:
+          BRANCH:
+            ${{ github.event.pull_request.head.ref || github.ref_name }}
+      - run: echo "${{ contains(fromJSON(toJSON('a')), 'a') && github.head_ref }}"
+      - run: echo "${{ contains(fromJSON(toJSON(github.head_ref)), 'a') && 'a' || 'b' }}"
+      - uses: ./.github/workflows/build.yml
+        with:
+          afterBuild: |
+            echo "${{ github.event.issue.title }}"
+          install-cmd: |
+            make install BRANCH=${{ github.head_ref }}
+          description: |
+            Built from ${{ github.head_ref }}
+  quoted:
+    steps:
+      - 'run': echo "${{ github.head_ref }}"
+  flow:
+    steps:
+      - { run: 'echo ${{ github.head_ref }}' }
+  quoted-env:
+    steps:
+      - env:
+          'BRANCH': ${{ github.head_ref }}
+        run: echo "$BRANCH"
+  owner-of-the-line:
+    steps: &steps
+      - run:
+          # Branch name:
+          echo "${{ github.head_ref }}"
+      - run: 'echo branch:
+          ${{ github.head_ref }}'
+      - run: 'curl -d {
+          "branch":"a", "ref": "${{ github.head_ref }}"}'
+      - run: &post |
+          curl -d '{
+            "branch": "${{ github.head_ref }}"
+          }'
+      - uses: example/run@v1
+        with:
+          commands:
+            - make
+            - echo "${{ github.head_ref || github.ref_name }}"
+          labels:
+            - ci
+            - ${{ github.head_ref || github.ref_name }}
+      - env:
+          BRANCH:
+
+            # the branch
+            ${{ github.head_ref || github.ref_name }}
+        run: echo "$BRANCH"
+  env-values:
+    steps:
+      - env:
+          TEST_COMMAND: |
+            make ${{ github.head_ref || github.ref_name }}
+          TITLE_BEFORE: >-
+            ${{ github.event.pull_request.title || 'none' }}
+          SCRIPT:
+            ${{ github.head_ref || github.ref_name }}
+        run: $TEST_COMMAND
+  env:
+    steps:
+      - run: echo "${{ github.head_ref || github.ref_name }}"
+  flow-values:
+    steps:
+      - { name: both, env: { A: '1' }, run: "echo ${{ github.head_ref || github.ref_name }}" }
+      - { env: { BRANCH: "${{ github.head_ref || github.ref_name }}" }, run: 'echo "$BRANCH"' }
+      - uses: example/notify@v1
+        with:
+          payload:
+            { "branch": "${{ github.head_ref || github.ref_name }}" }
+    strategy:
+      matrix:
+        include:
+          - { branch: "${{ github.head_ref || github.ref_name }}" }
+  one-line-inputs:
+    outputs:
+      matched_command: ${{ github.head_ref || github.ref_name }}
+    steps:
+      - uses: nick-fields/retry@v3
+        with:
+          command: git push origin ${{ github.head_ref }}
+          on_retry_command: "echo ${{ github.head_ref || github.ref_name }}"
+      - uses: azure/cli@v2
+        env:
+          BUILD_COMMAND: make ${{ github.head_ref }}
+        with:
+          inlineScript: echo "${{ github.event.issue.title }}"
+          ref-before: ${{ github.head_ref }}
+          message: Built ${{ github.head_ref }}
+          command: echo "${{ github.head_ref == 'main' }}"
+  output-values:
+    outputs:
+      report_command: |
+        ${{ github.head_ref || github.ref_name }}
+      run: ${{ github.head_ref || github.ref_name }}
+  single-quoted:
+    steps:
+      - run: 'echo ${{ format(''{0}'', github.head_ref) }}'
+      - run: 'echo ${{ github.ref == ''refs/heads/main'' && github.head_ref }}'
+      - run: 'echo ${{ github.ref == ''refs/heads/main'' && ''a/b'' || ''github.head_ref'' }}'
+      - run:
+          'echo a
+          ${{ format(''{0}'', github.head_ref) }}'
+      - { run: 'echo ${{ format(''{0}'', github.head_ref) }}' }
+      - run: echo ${{ github.event.action != '' && github.head_ref }}
+  flow-env:
+    steps:
+      - { env: { run: '${{ github.head_ref || github.ref_name }}' }, run: 'echo "$run"' }
+      - { "env": { A: '}', "script": "${{ github.head_ref || 'x' }}" }, run: 'echo "$script"' }
+      - { env: { run: 'x' }, run: 'echo ${{ github.head_ref }}' }
+      - { name: 'env: { a', run: 'echo ${{ github.head_ref }}' }
+      - { name: don't, run: 'echo ${{ github.head_ref }}' }
+      - { uses: actions/github-script@v7, with: { script: "return '${{ github.head_ref }}'" } }
+      - env:
+          { run: '${{ github.head_ref || github.ref_name }}' }
+        run: echo "$run"
+  constant-conditions:
+    steps:
+      - run: echo "${{ true || github.head_ref }}"
+      - run: echo "${{ false && github.head_ref }}"
+      - run: echo "${{ false || github.head_ref }}"
+      - run: echo "${{ true && github.head_ref }}"
+  format-arguments:
+    steps:
+      - run: echo "${{ format('{0}', github.run_id, github.head_ref) }}"
+      - run: echo "${{ format('{1}', github.run_id, github.head_ref) }}"
+      - run: 'echo ${{ format(''it''''s {0}'', github.run_id, github.head_ref) }}'
+      - run: 'echo ${{ format(''it''''s {1}'', github.run_id, github.head_ref) }}'
+concurrency:
+  group: ci-${{ github.head_ref || github.run_id }}
