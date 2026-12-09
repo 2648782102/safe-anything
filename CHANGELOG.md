@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Code: `code.debug-enabled` now reports Flask's other debug switches in Python:
+  `app.debug = True`, `app.config["DEBUG"] = True` (either quote) and
+  `app.config.update(DEBUG=True)`. They turn on the same Werkzeug debugger as
+  `app.run(debug=True)`, which was the only form reported. `False`, a non-constant value and an
+  unrelated `debug` attribute on another object stay quiet.
+
 - MCP: `tools/call` with an unknown tool name, or with none, now answers with a JSON-RPC error
   (`-32602`, "unknown tool scna") instead of a tool result with `isError: true`, as the spec's
   error handling for tools asks. Errors from a known tool (a missing `path`, an unknown severity,
