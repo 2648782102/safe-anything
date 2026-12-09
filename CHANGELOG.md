@@ -45,6 +45,11 @@
 - Code: a match that starts in a comment no longer hides a live match that begins inside it
   (`// new Random()` above `double v = Math.random(); String sessionId = ...`).
 
+- Code: `code.eval` now also reports Python's `exec(...)`, which runs a whole block of code from
+  a string the way `eval` runs one expression. Only Python is added: in JavaScript and Ruby a
+  bare `exec(` is a process call, which `code.command-injection` already covers. A method named
+  `exec` (`runner.exec(...)`) and `exec(` inside a quoted string stay quiet (#330).
+
 - Code: `code.command-injection` now also reports a JavaScript `spawn`, `spawnSync`,
   `execFile` or `execFileSync` call with `shell: true` on the same line, which hands the whole
   command to a shell the way `exec` does. A call with an argument list and no shell, or with

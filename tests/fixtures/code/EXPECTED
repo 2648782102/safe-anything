@@ -260,3 +260,9 @@ web/app.js:61 code.command-injection
 web/app.js:62 code.command-injection
 web/app.js:63 code.command-injection
 web/app.js:64 code.command-injection
+api/views.py:61 code.eval
+api/views.py:63 code.eval
+api/views.py:71 code.eval
+api/views.py:72 code.eval
+api/views.py:73 code.eval
+api/views.py:74 code.eval
