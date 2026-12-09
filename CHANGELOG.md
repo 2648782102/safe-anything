@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Config: `config.tf-public-bucket` now also flags Azure `azurerm_storage_container` with `container_access_type = "blob"` or `"container"`, which are public. `"private"` stays quiet.
+
 - Code: `code.debug-enabled` now reports Flask's other debug switches in Python:
   `app.debug = True`, `app.config["DEBUG"] = True` (either quote) and
   `app.config.update(DEBUG=True)`. They turn on the same Werkzeug debugger as
