@@ -20,6 +20,11 @@
 - Code: a match that starts in a comment no longer hides a live match that begins inside it
   (`// new Random()` above `double v = Math.random(); String sessionId = ...`).
 
+- Secrets: `secret.anthropic-key` now reports a key that follows an escaped newline, tab or
+  carriage return in a JSON or other quoted string (`"...\nsk-ant-..."`), the way
+  `secret.groq-key` and `secret.sentry-token` already did. A key after a space was already
+  reported; the same key after `\n` was not (#335).
+
 - Scan: folders named `.ssh`, `.gnupg`, `.aws`, `.azure` and `.kube` are now skipped when a
   scan walks into them, so scanning a home folder no longer opens private keys or cloud
   credentials. A file inside one of them is still scanned when it is named as the path
