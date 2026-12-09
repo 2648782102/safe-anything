@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- MCP: `scan` with an empty or whitespace-only `path` now answers "`path` is required" and runs no
+  scan, instead of " does not exist" (#341).
+
 - Config: `config.tf-public-bucket` now also flags Azure `azurerm_storage_container` with `container_access_type = "blob"` or `"container"`, which are public. `"private"` stays quiet.
 
 - Code: `code.debug-enabled` now reports Flask's other debug switches in Python:
