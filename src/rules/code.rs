@@ -377,11 +377,56 @@ pub static RULES: &[Rule] = &[
         "Code is evaluated from a string at run time; if any part comes from input, an attacker can run code.",
         "Remove eval. Parse data with JSON.parse / json.loads, or map allowed inputs to functions."
     ),
+    // Python's `exec` runs a whole block of code from a string, the way `eval` runs one
+    // expression. Only Python: in JavaScript and Ruby a bare `exec(` is a process call, which
+    // `code.command-injection` already covers.
+    //
+    // The line is read from its start so the text before the call says whether it is code: a
+    // quoted span is consumed whole, so `exec(` inside one (`s = "exec("`, `compile(src, "x",
+    // "exec")`, `hint = "use exec(code)"`) is never a candidate. The spans are escape-aware, or
+    // an escaped quote (`print("a\"b")`) would end the span early and hide a real call after it.
+    // A `unless` cannot do this job, because `code.eval` is a LINE_TAIL rule: its scope starts at
+    // the match, so the opening quote is already gone, and a `"exec(` further along the line
+    // would silence a real call before it. The guard still keeps a method named `exec`
+    // (`runner.exec(...)`) quiet.
+    rule!(
+        "code.eval",
+        High,
+        py,
+        r#"(?m)^(?:[^"'\\\n]*|\\.|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')*?(?:^|[^\w.$"'\\\n])exec\s*\("#,
+        // `def exec(self, cmd):` declares a method; the space before `exec` would otherwise
+        // satisfy the guard and the declaration would be reported as a call. The exception names
+        // `exec` itself, so a real call elsewhere on a `def` line (`def handler(): exec(code)`)
+        // and one in a default argument are still reported.
+        Some(r"^(?:async\s+)?def\s+exec\s*\("),
+        "Code is evaluated from a string at run time; if any part comes from input, an attacker can run code.",
+        "Remove exec. Parse data with JSON.parse / json.loads, or map allowed inputs to functions."
+    ),
     rule!(
         "code.command-injection",
         High,
         js,
         r#"(?m)(?:^|[^.\w\n]|\b(?:child_process|childProcess|cp)\.)(?:exec|execSync)\s*\(\s*(?:`[^`]*\$\{|['"][^'"]*['"]\s*\+)"#,
+        None,
+        CMD_MSG,
+        CMD_FIX
+    ),
+    // `spawn`, `spawnSync`, `execFile` and `execFileSync` hand the whole command to a shell
+    // when `{ shell: true }` is passed, so a request value in it can run other commands the
+    // way `exec` already does. The option has to sit on the same line as the call, and the
+    // search for it stops at the call's own closing parenthesis: without that, a
+    // `spawn(..., { shell: false });` on the same line as an unrelated `{ shell: true }` was
+    // reported. Quoted strings are consumed as units first, so a `)` inside one
+    // (`["--format=%h)"]`) does not end the call; without that the case was missed. The regex
+    // crate cannot match balanced parentheses, so a call inside the argument list
+    // (`spawn(getCmd(), {shell: true})`) is read as one non-nested pair, and an unbalanced `)`
+    // or a `;` ends the search. The key may be quoted, which enables the shell exactly as the
+    // bare key does.
+    rule!(
+        "code.command-injection",
+        High,
+        js,
+        r#"(?m)(?:^|[^.\w\n]|\b(?:child_process|childProcess|cp)\.)(?:spawn|spawnSync|execFile|execFileSync)\s*\((?:[^()"'\\\n]|\\.|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\\n]|\\.)*`|\((?:[^()"'\\\n]|\\.|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\\n]|\\.)*`|\((?:[^()"'\\\n]|\\.|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\\n]|\\.)*`)*\))*\))*?["']?shell["']?\s*:\s*true\b"#,
         None,
         CMD_MSG,
         CMD_FIX
@@ -890,6 +935,19 @@ pub static RULES: &[Rule] = &[
         "The app runs in debug mode; the debugger can run code and leaks internals.",
         "Turn debug off outside local development (read it from the environment)."
     ),
+    // Flask turns the debugger on outside `.run(...)` too: `app.debug = True` and
+    // `app.config["DEBUG"] = True` (also `app.config.update(DEBUG=True)`). A False value or a
+    // non-constant one stays quiet, and a `debug` attribute on another object (self.debug) is
+    // not Flask's switch.
+    rule!(
+        "code.debug-enabled",
+        Medium,
+        py,
+        r#"(?m)^\s*app\.(?:debug\s*=\s*True\b|config\[["']DEBUG["']\]\s*=\s*True\b|config\.update\([^)]*\bDEBUG\s*=\s*True\b)"#,
+        None,
+        "The app runs in debug mode; the debugger can run code and leaks internals.",
+        "Turn debug off outside local development (read it from the environment)."
+    ),
     rule!(
         "code.debug-enabled",
         Medium,
@@ -918,6 +976,27 @@ pub static RULES: &[Rule] = &[
         High,
         py,
         r"\bpickle\.loads?\s*\(|\byaml\.unsafe_load\s*\(|\bmarshal\.loads?\s*\(",
+        None,
+        DESER_MSG,
+        DESER_FIX
+    ),
+    // `node-serialize`'s `unserialize` turns `_$$ND_FUNC$$_` values back into functions with
+    // `eval`, and a value ending in `()` runs at once (CVE-2017-5941), so a cookie or request
+    // body lets the sender run code on the server. The import can carry any name, so both
+    // `serialize.unserialize(` and a bare `unserialize(` match; the word boundary before it
+    // keeps `deunserialize(` quiet, and `JSON.parse(` is a different name entirely.
+    //
+    // The line is read from its start and quoted spans are consumed whole, so `unserialize(`
+    // inside one is never a candidate. The spans are escape-aware, or an escaped quote
+    // (`print("a\"b")`) would end the span early and hide a real call after it. A `unless` cannot
+    // do this job: the scope starts at the match, so the opening quote is already gone and
+    // `const hint = "use unserialize(x)"` was reported, while a `"unserialize(` after a real
+    // call suppressed it.
+    rule!(
+        "code.unsafe-deserialization",
+        High,
+        js,
+        r#"(?m)^(?:[^"'`\\\n]*|\\.|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\\n]|\\.)*`)*?(?:^|[^\w$"'`\\\n])(?:\w+\.)?unserialize\s*\("#,
         None,
         DESER_MSG,
         DESER_FIX

@@ -148,6 +148,11 @@ pub fn fake(name: &str) -> String {
             ["exam", "ple000exa", ".atlasv1.", &body(66, MIXED), "="].concat()
         }
         "sentry" => ["sntr", "yu_", &body(64, HEX)].concat(),
+        "vault" => ["hv", "s.", &body(100, MIXED)].concat(),
+        "vault-hyphen-end" => ["hv", "s.", &body(89, MIXED), "-"].concat(),
+        "vault-overlong" => ["hv", "s.", &body(120, MIXED), "-"].concat(),
+        "vault-short" => ["hv", "s.", &body(40, MIXED)].concat(),
+        "vault-legacy" => ["s.", &body(24, MIXED)].concat(),
         "newrelic" => ["NR", "AK-", &body(27, UPPER)].concat(),
         "newrelic-short" => ["NR", "AK-", &body(26, UPPER)].concat(),
         "supabase" => ["sb", "p_", &body(40, HEX)].concat(),
