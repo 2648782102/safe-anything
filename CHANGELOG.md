@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- MCP: `tools/call` with an unknown tool name, or with none, now answers with a JSON-RPC error
+  (`-32602`, "unknown tool scna") instead of a tool result with `isError: true`, as the spec's
+  error handling for tools asks. Errors from a known tool (a missing `path`, an unknown severity,
+  an unfinished scan) stay tool results.
+
 - MCP: `scan` now refuses an `offline` or `include_tests` value that is not a JSON boolean, such
   as `"true"` or `1`, with `isError: true` and a message that names the argument and the value.
   Before, any other value counted as `false`, so a client that asked for no network still got the
