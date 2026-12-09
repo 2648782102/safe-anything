@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Agent: `agent.sensitive-file-access` now also flags the GitHub CLI token file (`~/.config/gh/hosts.yml`), `~/.npmrc`, `~/.pypirc` and `~/.docker/config.json`. A project `.npmrc` without `~/` stays quiet (#337).
+
 - CLI: a `--baseline` or `--write-baseline` file that cannot be read or written now says so: `can't read the baseline <file>` (with a hint to write one first when it is missing) or `can't write the baseline <file>`, instead of the bare `<file>: No such file or directory` (#343).
 
 - CLI: `--list-rules` now conflicts with `--sarif`, `--sarif-file`, `--baseline` and `--write-baseline`, so those combinations stop with exit 2 instead of printing the text table and writing no file (#338). `--list-rules --json` still works.
