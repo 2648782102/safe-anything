@@ -254,16 +254,17 @@ const AWS_SECRET_KEY: &str = concat!(
 );
 
 /// Whether a matched value can be a secret for the rule. `secret.aws-secret-key` has no prefix so
-/// its value and following character are checked here; `secret.dockerhub-token` and
-/// `secret.sendgrid-key` check their trailing boundary here instead of consuming a trailing
-/// character in the regex so adjacent tokens separated by `\n` both match and redact.
+/// its value and following character are checked here; `secret.dockerhub-token`,
+/// `secret.sendgrid-key` and `secret.vault-token` check their trailing boundary here instead of
+/// consuming a trailing character in the regex so adjacent tokens separated by `\n` both match and
+/// redact.
 pub fn plausible(id: &str, value: Option<&str>, after: &str) -> bool {
     match id {
         "secret.aws-secret-key" => {
             value.is_some_and(plausible_aws_secret)
                 && !after.starts_with(|c: char| c.is_ascii_alphanumeric() || "/+=".contains(c))
         }
-        "secret.dockerhub-token" | "secret.sendgrid-key" => {
+        "secret.dockerhub-token" | "secret.sendgrid-key" | "secret.vault-token" => {
             !after.starts_with(|c: char| c.is_ascii_alphanumeric() || "_-".contains(c))
         }
         "secret.terraform-token" => {
@@ -457,7 +458,7 @@ pub static RULES: &[Rule] = &[
     secret!(
         "secret.anthropic-key",
         Critical,
-        r"\bsk-ant-[A-Za-z0-9_\-]{32,}",
+        r"(?:\\[nrt]|\b)(sk-ant-[A-Za-z0-9_\-]{32,})",
         "An Anthropic API key is written in the file."
     ),
     secret!(
@@ -573,6 +574,12 @@ pub static RULES: &[Rule] = &[
         Critical,
         r"(?:\\[nrt]|\b)(sntryu_[0-9a-f]{64})\b",
         "A Sentry user auth token is written in the file."
+    ),
+    secret!(
+        "secret.vault-token",
+        Critical,
+        r"(?:\\[nrt]|\b)(hvs\.[A-Za-z0-9_-]{90,120})",
+        "A HashiCorp Vault service token is written in the file."
     ),
     secret!(
         "secret.newrelic-key",
@@ -1324,5 +1331,46 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn vault_token_masks_both_tokens_on_a_line() {
+        let body = "Q7mZ2xK9pL4vR8tN3wB6yH1cF5jD0sG";
+        let token = ["hv", "s.", &body.repeat(4)[..100]].concat();
+        let hyphen_end = ["hv", "s.", &body.repeat(3)[..89], "-"].concat();
+        let overlong = ["hv", "s.", &body.repeat(4)[..120], "-"].concat();
+        let hits = |src: &str| -> Vec<_> {
+            check(&FileInfo::new("cfg.json"), src, false)
+                .into_iter()
+                .filter(|f| f.rule == "secret.vault-token")
+                .collect()
+        };
+        // The scan test compares sets of `path:line rule`, so two findings on one line collapse
+        // into one entry there and a missed second token would not fail it. The engine reports one
+        // finding per line and records every match on it for masking, so what distinguishes "both
+        // were matched" from "only the first was" is the snippet: a missed token has no snippet
+        // and would show through in full.
+        for sep in [r"\n", r"\r", r"\t", r"\"] {
+            let pair = format!(r#"{{"note":"{token}{sep}{hyphen_end}"}}"#);
+            let found = hits(&pair);
+            assert_eq!(found.len(), 1, "expected a finding in {pair} => {found:#?}");
+            let snippet = &found[0].snippet;
+            assert!(
+                !snippet.contains(&token) && !snippet.contains(&hyphen_end),
+                "leaked a token in snippet: {snippet}"
+            );
+            assert_eq!(
+                snippet.matches("hvs.****").count(),
+                2,
+                "both tokens must be masked in {pair}: {snippet}"
+            );
+        }
+        // A value of 120 token characters followed by `-` is a longer value, not a token.
+        let over = format!(r#"{{"note":"{overlong}"}}"#);
+        assert!(hits(&over).is_empty(), "false positive on {over}");
+        // 89 characters is below the lower bound.
+        let short = ["hv", "s.", &body.repeat(3)[..89]].concat();
+        let under = format!(r#"{{"note":"{short}"}}"#);
+        assert!(hits(&under).is_empty(), "false positive on {under}");
     }
 }
