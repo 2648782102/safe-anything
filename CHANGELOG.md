@@ -45,6 +45,12 @@
 - Code: a match that starts in a comment no longer hides a live match that begins inside it
   (`// new Random()` above `double v = Math.random(); String sessionId = ...`).
 
+- Code: `code.unsafe-deserialization` now has a JavaScript entry for `node-serialize`'s
+  `unserialize(...)`, which turns `_$$ND_FUNC$$_` values back into functions with `eval` and
+  runs a value ending in `()` at once (CVE-2017-5941), so a cookie or request body lets the
+  sender run code on the server. `JSON.parse(...)` and a name that only ends in
+  `unserialize` stay quiet (#331).
+
 - Code: `code.eval` now also reports Python's `exec(...)`, which runs a whole block of code from
   a string the way `eval` runs one expression. Only Python is added: in JavaScript and Ruby a
   bare `exec(` is a process call, which `code.command-injection` already covers. A method named

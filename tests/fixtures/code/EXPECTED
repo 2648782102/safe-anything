@@ -266,3 +266,8 @@ api/views.py:71 code.eval
 api/views.py:72 code.eval
 api/views.py:73 code.eval
 api/views.py:74 code.eval
+web/app.js:67 code.unsafe-deserialization
+web/app.js:69 code.unsafe-deserialization
+web/app.js:76 code.unsafe-deserialization
+web/app.js:77 code.unsafe-deserialization
+web/app.js:78 code.unsafe-deserialization

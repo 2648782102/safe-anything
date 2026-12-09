@@ -975,6 +975,27 @@ pub static RULES: &[Rule] = &[
         DESER_MSG,
         DESER_FIX
     ),
+    // `node-serialize`'s `unserialize` turns `_$$ND_FUNC$$_` values back into functions with
+    // `eval`, and a value ending in `()` runs at once (CVE-2017-5941), so a cookie or request
+    // body lets the sender run code on the server. The import can carry any name, so both
+    // `serialize.unserialize(` and a bare `unserialize(` match; the word boundary before it
+    // keeps `deunserialize(` quiet, and `JSON.parse(` is a different name entirely.
+    //
+    // The line is read from its start and quoted spans are consumed whole, so `unserialize(`
+    // inside one is never a candidate. The spans are escape-aware, or an escaped quote
+    // (`print("a\"b")`) would end the span early and hide a real call after it. A `unless` cannot
+    // do this job: the scope starts at the match, so the opening quote is already gone and
+    // `const hint = "use unserialize(x)"` was reported, while a `"unserialize(` after a real
+    // call suppressed it.
+    rule!(
+        "code.unsafe-deserialization",
+        High,
+        js,
+        r#"(?m)^(?:[^"'`\\\n]*|\\.|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\\n]|\\.)*`)*?(?:^|[^\w$"'`\\\n])(?:\w+\.)?unserialize\s*\("#,
+        None,
+        DESER_MSG,
+        DESER_FIX
+    ),
     rule!(
         "code.unsafe-deserialization",
         High,
