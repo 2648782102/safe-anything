@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- MCP: `scan` now refuses an `offline` or `include_tests` value that is not a JSON boolean, such
+  as `"true"` or `1`, with `isError: true` and a message that names the argument and the value.
+  Before, any other value counted as `false`, so a client that asked for no network still got the
+  OSV.dev lookup and sent its package names out (#339).
+
 - Agent: `agent.sensitive-file-access` now also flags the GitHub CLI token file (`~/.config/gh/hosts.yml`), `~/.npmrc`, `~/.pypirc` and `~/.docker/config.json`. A project `.npmrc` without `~/` stays quiet (#337).
 
 - CLI: a `--baseline` or `--write-baseline` file that cannot be read or written now says so: `can't read the baseline <file>` (with a hint to write one first when it is missing) or `can't write the baseline <file>`, instead of the bare `<file>: No such file or directory` (#343).
