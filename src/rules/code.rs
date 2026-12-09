@@ -386,6 +386,26 @@ pub static RULES: &[Rule] = &[
         CMD_MSG,
         CMD_FIX
     ),
+    // `spawn`, `spawnSync`, `execFile` and `execFileSync` hand the whole command to a shell
+    // when `{ shell: true }` is passed, so a request value in it can run other commands the
+    // way `exec` already does. The option has to sit on the same line as the call, and the
+    // search for it stops at the call's own closing parenthesis: without that, a
+    // `spawn(..., { shell: false });` on the same line as an unrelated `{ shell: true }` was
+    // reported. Quoted strings are consumed as units first, so a `)` inside one
+    // (`["--format=%h)"]`) does not end the call; without that the case was missed. The regex
+    // crate cannot match balanced parentheses, so a call inside the argument list
+    // (`spawn(getCmd(), {shell: true})`) is read as one non-nested pair, and an unbalanced `)`
+    // or a `;` ends the search. The key may be quoted, which enables the shell exactly as the
+    // bare key does.
+    rule!(
+        "code.command-injection",
+        High,
+        js,
+        r#"(?m)(?:^|[^.\w\n]|\b(?:child_process|childProcess|cp)\.)(?:spawn|spawnSync|execFile|execFileSync)\s*\((?:[^()"'\\\n]|\\.|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\\n]|\\.)*`|\((?:[^()"'\\\n]|\\.|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\\n]|\\.)*`|\((?:[^()"'\\\n]|\\.|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\\n]|\\.)*`)*\))*\))*?["']?shell["']?\s*:\s*true\b"#,
+        None,
+        CMD_MSG,
+        CMD_FIX
+    ),
     rule!(
         "code.command-injection",
         High,

@@ -45,6 +45,11 @@
 - Code: a match that starts in a comment no longer hides a live match that begins inside it
   (`// new Random()` above `double v = Math.random(); String sessionId = ...`).
 
+- Code: `code.command-injection` now also reports a JavaScript `spawn`, `spawnSync`,
+  `execFile` or `execFileSync` call with `shell: true` on the same line, which hands the whole
+  command to a shell the way `exec` does. A call with an argument list and no shell, or with
+  `shell: false`, stays quiet (#329).
+
 - Secrets: a new critical rule `secret.vault-token` reports a HashiCorp Vault service token
   (`hvs.` followed by 90 to 120 characters), which none of the provider token rules matched
   and which `secret.hardcoded-password` did not catch either. A Vault token reads every secret
